@@ -167,6 +167,9 @@ run, including reading a sitemap and `robots.txt`, stops at
 | `--fail-on` | `miss,client-error,error,incomplete,noindex,redirect-error` | states that fail the run |
 | `--accept-language` | `en-US,en;q=0.9` | for both profiles |
 | `--cookie-hosts` | | hosts that may receive cookies |
+| `--method` | `get` | `get`, or `head` for a diagnostic run (see [HEAD mode and diagnostic headers](#head-mode-and-diagnostic-headers)) |
+| `--header` | | extra request header `'Name: value'`, repeatable, at most 10 |
+| `--response-header` | | response header name to record per URL, repeatable or comma-separated, at most 10 |
 | `--format` | `table` | stdout format: `table`, `json` or `csv` |
 | `--report` | | also write the JSON report to a file |
 
@@ -177,7 +180,61 @@ written when the arguments are invalid.
 
 `--format csv` writes the columns `url,status,state`, one row per URL and
 profile, so each URL appears once per profile. `status` is the HTTP status
-code, empty when there was no response.
+code, empty when there was no response. A `--method head` run adds a fourth
+column, `method`, with `HEAD` on every row; `get` runs keep three columns.
+
+### HEAD mode and diagnostic headers
+
+`--method head` probes with HEAD instead of GET. It is a diagnostic: a HEAD
+request does not warm a cache, so a run that uses it never claims to have
+warmed anything. The table starts with `diagnostic: HEAD requests do not warm
+caches`, the same warning goes to stderr, the same sentence is the first entry
+of `warnings` in the report, the `verdict` starts with it and a pass never says
+the cache was verified, `settings.method` and each result's `method` are
+`HEAD`, and `warmed` is always `false`. A `hit` is only what the CDN reported
+for the HEAD request. Since HEAD does not turn a `miss` into a `hit`, use
+`--max-wait 0` to avoid retrying misses.
+
+A server that answers HEAD with `405` or `501` is reported for that URL as
+`client-error` with the detail `HEAD not supported by the server`, once and
+without retries. sitewarm does not fall back to GET: rerun with
+`--method get`. With HEAD there is no body, so indexability is only judged from
+`X-Robots-Tag`; `meta robots` and `canonical` are not read.
+
+`--header 'Name: value'` (repeatable) sends extra request headers, for example
+a cache debug header a CDN understands. Only an allowlist of diagnostic headers
+can be sent, because every request may also warm the cache and a header that
+changes the cached representation could poison it: `Fastly-Debug`,
+`X-Cache-Debug`, and `Pragma` limited to Akamai debug tokens such as
+`akamai-x-get-request-id` (added to the tokens sitewarm already sends). Anything
+else is refused at startup, before any request, including `Range`, `Accept*`,
+`Cache-Control`, `If-*`, `X-Forwarded-Host`, `X-Forwarded-Proto`,
+`X-Original-URL`, `X-Rewrite-URL` and `X-HTTP-Method-Override`. A second layer
+refuses, even if the allowlist grows, hop-by-hop headers (`Host`,
+`Content-Length`, `Connection`, `Transfer-Encoding`, `Trailer`, ...), `Cookie`,
+`Authorization`, `Proxy-*`, `Sec-*`, `User-Agent` (the honest User-Agent is
+fixed), `From`, `Via` and client-address headers (`X-Forwarded-For`,
+`Forwarded`, `X-Real-IP`, `X-Client-IP`, `True-Client-IP`, `CF-Connecting-IP`
+and similar). A value that names a search engine or other crawler is refused
+too. The list is `allowedRequestHeaders` in `internal/probe/reqheaders.go`. At
+most 10 headers, names up to 64 bytes and values up to 512 bytes. Error
+messages name the header but never print a value, and the report records header
+names only (`settings.request_headers`), never values.
+
+`--response-header Name` (repeatable, or comma-separated) records, for each
+result, the values of the named response headers that were present, in the
+`response_headers` field, so cache-status style headers can be inspected.
+Values are joined with `, `, control characters become spaces and each value
+is cut to 256 bytes (ending in `...`). At most 10 names. Headers that can carry
+secrets are refused: `Set-Cookie`, `Www-Authenticate`, `Proxy-Authenticate`,
+`Authentication-Info`, `Location`, `Content-Location`, credential headers, and
+any name containing `token`, `secret`, `password`, `session`, `api-key`,
+`csrf`, `cookie`, `auth`, `credential` or `signature`. Cache-status headers such as `Cache-Status`, `CF-Cache-Status`,
+`X-Cache`, `Age` and `X-Served-By` are fine.
+
+From Go, set `Options.Method` (`"get"` or `"head"`), `Options.Headers`
+(`[]string` of `Name: value`) and `Options.ResponseHeaders` (`[]string` of
+names).
 
 ### States
 
@@ -290,7 +347,7 @@ a file. Top-level fields:
 | `tool`, `version` | `sitewarm` and the version that ran |
 | `started_at`, `finished_at`, `duration_ms` | timing of the run |
 | `stopped` | present when the run ended early: `run-timeout`, `SIGINT`, `SIGTERM` or `canceled` |
-| `settings` | the options used: `source`, `top`, `profiles`, `concurrency`, `rps`, `retry_interval`, `max_wait`, `run_timeout`, `fail_on`, and `ignore_robots` when set |
+| `settings` | the options used: `source`, `top`, `profiles`, `concurrency`, `rps`, `retry_interval`, `max_wait`, `run_timeout`, `fail_on`, `ignore_robots` when set, and, when used, `method` (`GET` or `HEAD`), `request_headers` (names only) and `response_headers` (names) |
 | `summary` | `total`, `by_state` (count per state), `hit_ratio`, `failed`, `passed`, `verdict` |
 | `warnings` | standing limitations plus any warning from reading the sitemap |
 | `results` | one entry per URL and profile |
@@ -313,6 +370,8 @@ Each entry in `results`:
 | `indexability`, `indexability_detail` | see [Failing on `noindex`](#failing-on-noindex) |
 | `canonical` | the absolute URL in the first `<link rel="canonical">` of the page's `<head>`, resolved against the final URL, at most 2048 bytes; left out when the page has none or the value is not an http(s) URL |
 | `warmed` | `true` when the reported measurement came after the URL had already been requested once in this run, or the first response was already a `HIT`; `false` for a single request that was not a `HIT` |
+| `method` | `GET` or `HEAD`: the method of the reported measurement; left out for a URL that was not requested |
+| `response_headers` | with `--response-header`, the recorded values of the named response headers that were present, each cut to 256 bytes; left out when none |
 | `detail`, `warnings` | explanation of the state, and per-result warnings |
 
 Fields with no value are left out, except `ttfb_first_ms`, `ttfb_final_ms`,
