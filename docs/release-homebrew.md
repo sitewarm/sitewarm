@@ -54,18 +54,8 @@ consequences:
    HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
    ```
 
-   Optionally add a step before it that prints a workflow warning when the
-   secret is empty, so a skipped upload is visible in the run summary:
-
-   ```yaml
-   - name: Warn when the Homebrew tap is not configured
-     env:
-       TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
-     run: |
-       if [ -z "$TAP_TOKEN" ]; then
-         echo "::warning title=Homebrew tap skipped::HOMEBREW_TAP_GITHUB_TOKEN is not set, so the Homebrew cask will not be published."
-       fi
-   ```
+   Do not add the secret to any other step. Until this line is added, the
+   upload is skipped, and the GoReleaser log says so.
 5. **Tag a release.** Follow [RELEASING.md](RELEASING.md). When the workflow
    finishes, the tap has a new commit that updates `Casks/sitewarm.rb`.
 6. **Check it.** On a Mac, run `brew install sitewarm/tap/sitewarm` and then

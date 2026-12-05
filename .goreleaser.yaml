@@ -58,7 +58,9 @@ release:
 # installed binary. Remove the hook once releases are signed and notarized.
 #
 # Upload is skipped, with a log line, when HOMEBREW_TAP_GITHUB_TOKEN is empty
-# or the tag is a pre-release. The workflow passes the token to this step only.
+# or the tag is a pre-release. A maintainer must add the token to the GoReleaser
+# step's env in release.yml (docs/release-homebrew.md, step 4). Until then the
+# upload is skipped.
 homebrew_casks:
   - name: sitewarm
     ids: [sitewarm]

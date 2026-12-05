@@ -62,8 +62,10 @@ On macOS, install with Homebrew:
 brew install sitewarm/tap/sitewarm
 ```
 
-Homebrew clears the macOS download mark that would otherwise make Gatekeeper
-block the binary. Upgrade with `brew upgrade sitewarm`.
+Homebrew marks cask downloads as quarantined, and this project's cask removes
+that mark from the `sitewarm` binary only. The binary is not signed or
+notarized yet, so installing it means trusting the GitHub release and the tap.
+Upgrade with `brew upgrade sitewarm`.
 
 With Go 1.26 or newer you can install from source instead:
 
@@ -114,7 +116,15 @@ The release binaries are not signed or notarized yet. A file you download with
 a browser gets a quarantine mark, and macOS may refuse to open it, with a
 message that it "cannot be opened" or that the developer cannot be verified.
 Homebrew, `go install` and the `curl` install line above do not hit this. For a
-manual download, remove the mark and run it again:
+manual download, first check the file against `checksums.txt` from the same
+release. Removing the mark turns off the macOS check for that file, so do it
+only for a file you have verified:
+
+```
+shasum -a 256 sitewarm_1.0.2_darwin_arm64.tar.gz   # compare with checksums.txt
+```
+
+Then unpack it, remove the mark and run it again:
 
 ```
 xattr -d com.apple.quarantine ./sitewarm
