@@ -50,7 +50,7 @@ func TestParseResponseHeaderNames(t *testing.T) {
 			t.Errorf("%s must be recordable: %v", ok, err)
 		}
 	}
-	for _, name := range []string{"Set-Cookie", "Www-Authenticate", "Location", "X-Auth-Token"} {
+	for _, name := range []string{"Set-Cookie", "Www-Authenticate", "Location", "X-Auth-Token", "X-Amz-Credential", "X-Amz-Signature", "X-Set-Cookie"} {
 		_, err := ParseResponseHeaderNames([]string{name})
 		if RuleOf(err) != RuleSecretResponse {
 			t.Errorf("%s: rule %q, want %q", name, RuleOf(err), RuleSecretResponse)
@@ -77,6 +77,10 @@ func TestParseResponseHeaderNames(t *testing.T) {
 		"x-csrf-token":        {"X-CSRF-Token"},
 		"x-session-id":        {"X-Session-Id"},
 		"x-api-key":           {"X-Api-Key"},
+		"x-amz-credential":    {"X-Amz-Credential"},
+		"x-amz-signature":     {"X-Amz-Signature"},
+		"x-set-cookie":        {"X-Set-Cookie"},
+		"x-forwarded-auth":    {"X-Forwarded-Auth"},
 	} {
 		if got, err := ParseResponseHeaderNames(in); err == nil {
 			t.Errorf("%s: accepted %q -> %v", name, in, got)

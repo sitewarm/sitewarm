@@ -80,14 +80,14 @@ var secretResponseHeaders = map[string]bool{
 }
 
 // secretResponseHeader reports whether recording name would risk a secret.
-// Besides the fixed list, any name containing token, secret, password, session
-// or api-key is refused.
+// Besides the fixed list, any name containing token, secret, password, session,
+// api-key, cookie, auth, credential or signature is refused.
 func secretResponseHeader(name string) (string, bool) {
 	if secretResponseHeaders[name] {
 		return "its value can carry credentials, a session or a link", true
 	}
 	l := strings.ToLower(name)
-	for _, w := range []string{"token", "secret", "password", "passwd", "session", "api-key", "apikey", "csrf", "xsrf", "jwt"} {
+	for _, w := range []string{"token", "secret", "password", "passwd", "session", "api-key", "apikey", "csrf", "xsrf", "jwt", "cookie", "auth", "credential", "signature"} {
 		if strings.Contains(l, w) {
 			return "its name suggests a secret value", true
 		}

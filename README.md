@@ -228,8 +228,8 @@ Values are joined with `, `, control characters become spaces and each value
 is cut to 256 bytes (ending in `...`). At most 10 names. Headers that can carry
 secrets are refused: `Set-Cookie`, `Www-Authenticate`, `Proxy-Authenticate`,
 `Authentication-Info`, `Location`, `Content-Location`, credential headers, and
-any name containing `token`, `secret`, `password`, `session`, `api-key` or
-`csrf`. Cache-status headers such as `Cache-Status`, `CF-Cache-Status`,
+any name containing `token`, `secret`, `password`, `session`, `api-key`,
+`csrf`, `cookie`, `auth`, `credential` or `signature`. Cache-status headers such as `Cache-Status`, `CF-Cache-Status`,
 `X-Cache`, `Age` and `X-Served-By` are fine.
 
 From Go, set `Options.Method` (`"get"` or `"head"`), `Options.Headers`

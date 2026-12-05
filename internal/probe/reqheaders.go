@@ -177,6 +177,12 @@ func ParseRequestHeaders(lines []string) (http.Header, error) {
 // checkRequestHeaders applies every rule to already-parsed headers, in a
 // fixed order of names so the error does not depend on map order.
 func checkRequestHeaders(h http.Header) error {
+	return checkRequestHeadersWith(h, allowedRequestHeaders)
+}
+
+// checkRequestHeadersWith is checkRequestHeaders against a given allowlist,
+// so tests can exercise the limits without touching the package-level list.
+func checkRequestHeadersWith(h http.Header, allowed map[string]func(string) bool) error {
 	if len(h) > MaxRequestHeaders {
 		return refuse(RuleTooMany, "at most %d extra request headers are allowed, got %d", MaxRequestHeaders, len(h))
 	}
@@ -196,9 +202,9 @@ func checkRequestHeaders(h http.Header) error {
 		if why, bad := hardRefused(name); bad {
 			return refuse(RuleHardRefused, "header %s is never sent: %s", name, why)
 		}
-		check, ok := allowedRequestHeaders[name]
+		check, ok := allowed[name]
 		if !ok {
-			return refuse(RuleNotAllowlisted, "header %s is not allowed: only diagnostic cache-debug headers can be sent (%s)", name, strings.Join(allowedNames(), ", "))
+			return refuse(RuleNotAllowlisted, "header %s is not allowed: only diagnostic cache-debug headers can be sent (%s)", name, strings.Join(allowedNames(allowed), ", "))
 		}
 		if len(vals) != 1 {
 			return refuse(RuleBadValue, "header %s must have exactly one value", name)
@@ -223,9 +229,9 @@ func checkRequestHeaders(h http.Header) error {
 	return nil
 }
 
-func allowedNames() []string {
-	names := make([]string, 0, len(allowedRequestHeaders))
-	for n := range allowedRequestHeaders {
+func allowedNames(allowed map[string]func(string) bool) []string {
+	names := make([]string, 0, len(allowed))
+	for n := range allowed {
 		names = append(names, n)
 	}
 	slices.Sort(names)
@@ -240,9 +246,14 @@ func pragmaValue(extra http.Header, base string) string {
 		return base
 	}
 	out := []string{base}
+	have := map[string]bool{}
+	for _, tok := range strings.Split(base, ",") {
+		have[strings.ToLower(strings.TrimSpace(tok))] = true
+	}
 	for _, tok := range strings.Split(vals[0], ",") {
 		tok = strings.TrimSpace(tok)
-		if tok != "" && !strings.Contains(base, tok) {
+		if k := strings.ToLower(tok); tok != "" && !have[k] {
+			have[k] = true
 			out = append(out, tok)
 		}
 	}

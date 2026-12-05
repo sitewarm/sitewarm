@@ -146,23 +146,24 @@ func TestNewAppliesTheSameRules(t *testing.T) {
 
 func TestRequestHeaderLimitsAreInclusive(t *testing.T) {
 	// Only three names are allowlisted, so widen the list for the count limit.
-	saved := allowedRequestHeaders
-	allowedRequestHeaders = map[string]func(string) bool{}
-	for i := 0; i < MaxRequestHeaders; i++ {
-		allowedRequestHeaders["X-Cache-Debug"+strings.Repeat("a", i)] = nil
+	// A local allowlist is passed in, so no package-level state is touched.
+	wide := map[string]func(string) bool{}
+	for i := 0; i < MaxRequestHeaders+1; i++ {
+		wide["X-Cache-Debug"+strings.Repeat("a", i)] = nil
 	}
-	t.Cleanup(func() { allowedRequestHeaders = saved })
-	var ok []string
-	for name := range allowedRequestHeaders {
-		ok = append(ok, name+": 1")
+	atLimit, over := http.Header{}, http.Header{}
+	for name := range wide {
+		over[name] = []string{"1"}
+		if len(atLimit) < MaxRequestHeaders {
+			atLimit[name] = []string{"1"}
+		}
 	}
-	if _, err := ParseRequestHeaders(ok); err != nil {
+	if err := checkRequestHeadersWith(atLimit, wide); err != nil {
 		t.Fatalf("%d headers should pass: %v", MaxRequestHeaders, err)
 	}
-	if _, err := ParseRequestHeaders(append(ok, "X-Cache-Debugzzz: 1")); RuleOf(err) != RuleTooMany {
+	if err := checkRequestHeadersWith(over, wide); RuleOf(err) != RuleTooMany {
 		t.Fatalf("one over the limit: %v", err)
 	}
-	allowedRequestHeaders = saved
 	if _, err := ParseRequestHeaders([]string{"X-Cache-Debug: " + strings.Repeat("a", MaxHeaderValueLen)}); err != nil {
 		t.Fatalf("a value of %d bytes should pass: %v", MaxHeaderValueLen, err)
 	}
@@ -201,5 +202,27 @@ func TestPragmaValueKeepsSitewarmTokens(t *testing.T) {
 	got := pragmaValue(http.Header{"Pragma": {"akamai-x-get-request-id, akamai-x-cache-on"}}, base)
 	if got != base+", akamai-x-get-request-id" {
 		t.Errorf("merged: %q", got)
+	}
+	// De-duplication ignores case, also among the extra tokens themselves.
+	got = pragmaValue(http.Header{"Pragma": {"AKAMAI-X-CACHE-ON, akamai-x-get-request-id, AKAMAI-X-GET-REQUEST-ID"}}, base)
+	if got != base+", akamai-x-get-request-id" {
+		t.Errorf("case-insensitive merge: %q", got)
+	}
+}
+
+// The name-length limit is checked by the name validator; the allowlist makes
+// it unreachable through ParseRequestHeaders.
+func TestHeaderNameLengthBoundary(t *testing.T) {
+	ok := strings.Repeat("a", MaxHeaderNameLen)
+	if !validName(ok) {
+		t.Errorf("a name of %d bytes should be valid", MaxHeaderNameLen)
+	}
+	h := http.Header{http.CanonicalHeaderKey(ok): {"1"}}
+	if RuleOf(checkRequestHeaders(h)) != RuleNotAllowlisted {
+		t.Errorf("a %d byte name passes the length check and reaches the allowlist", MaxHeaderNameLen)
+	}
+	over := http.Header{http.CanonicalHeaderKey(strings.Repeat("a", MaxHeaderNameLen+1)): {"1"}}
+	if got := RuleOf(checkRequestHeaders(over)); got != RuleBadName {
+		t.Errorf("%d bytes: rule %q, want %q", MaxHeaderNameLen+1, got, RuleBadName)
 	}
 }
