@@ -56,8 +56,28 @@ trigger, the CSV format and the inputs.
 
 ## Install
 
-On Linux or macOS, one line installs the latest stable release into
-`~/.local/bin` after checking its SHA-256:
+On macOS, install with Homebrew:
+
+```
+brew install sitewarm/tap/sitewarm
+```
+
+Homebrew clears the macOS download mark that would otherwise make Gatekeeper
+block the binary. Upgrade with `brew upgrade sitewarm`.
+
+With Go 1.26 or newer you can install from source instead:
+
+```
+go install github.com/sitewarm/sitewarm/cmd/sitewarm@latest
+```
+
+A binary built this way reports the module version it was built from (since
+1.0.2: `sitewarm --version` prints `1.0.2` after `@v1.0.2`), and the release
+archives report the release version. A build that carries no module version,
+such as one from an unreleased checkout, reports `dev`.
+
+Or use a prebuilt binary. On Linux or macOS, one line installs the latest
+stable release into `~/.local/bin` after checking its SHA-256:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/sitewarm/sitewarm/master/scripts/install.sh | sh
@@ -88,16 +108,17 @@ with `<os>` one of `linux`, `darwin`, `windows` and `<arch>` one of `amd64`,
 the line for that file in `checksums.txt`. Each archive also holds `LICENSE`
 and this README.
 
-With Go 1.26 or newer you can install from source instead:
+#### macOS says the file "cannot be opened"
+
+The release binaries are not signed or notarized yet. A file you download with
+a browser gets a quarantine mark, and macOS may refuse to open it, with a
+message that it "cannot be opened" or that the developer cannot be verified.
+Homebrew, `go install` and the `curl` install line above do not hit this. For a
+manual download, remove the mark and run it again:
 
 ```
-go install github.com/sitewarm/sitewarm/cmd/sitewarm@latest
+xattr -d com.apple.quarantine ./sitewarm
 ```
-
-A binary built this way reports the module version it was built from (since
-1.0.2: `sitewarm --version` prints `1.0.2` after `@v1.0.2`), and the release
-archives report the release version. A build that carries no module version,
-such as one from an unreleased checkout, reports `dev`.
 
 ### Build from source
 

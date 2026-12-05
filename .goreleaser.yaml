@@ -45,3 +45,40 @@ changelog:
 release:
   # Tags with a pre-release suffix (v1.2.3-rc.1) are published as pre-releases.
   prerelease: auto
+
+# Homebrew: publishes a cask to https://github.com/sitewarm/homebrew-tap, so
+# macOS users can run `brew install sitewarm/tap/sitewarm`.
+#
+# Why a cask and not a formula: `brews` (formulas) is deprecated in GoReleaser
+# 2.10 and later; `homebrew_casks` is the supported key. A cask has no `test`
+# block, so there is no `sitewarm --version` check in the tap.
+#
+# Why the post-install hook: Homebrew marks cask downloads as quarantined, and
+# Gatekeeper blocks the unsigned binary. The hook removes that mark from the
+# installed binary. Remove the hook once releases are signed and notarized.
+#
+# Upload is skipped, with a log line, when HOMEBREW_TAP_GITHUB_TOKEN is empty
+# or the tag is a pre-release. The workflow passes the token to this step only.
+homebrew_casks:
+  - name: sitewarm
+    ids: [sitewarm]
+    description: Warm key pages after a deploy and check per URL whether the CDN serves them from cache
+    homepage: https://github.com/sitewarm/sitewarm
+    license: Apache-2.0
+    directory: Casks
+    repository:
+      owner: sitewarm
+      name: homebrew-tap
+      branch: main
+      token: "{{ index .Env \"HOMEBREW_TAP_GITHUB_TOKEN\" }}"
+    commit_author:
+      name: sitewarm-releaser
+      email: noreply@github.com
+    skip_upload: "{{ if index .Env \"HOMEBREW_TAP_GITHUB_TOKEN\" }}auto{{ else }}true{{ end }}"
+    hooks:
+      post:
+        install: |
+          if OS.mac?
+            system_command "/usr/bin/xattr",
+                           args: ["-dr", "com.apple.quarantine", "#{staged_path}/sitewarm"]
+          end
