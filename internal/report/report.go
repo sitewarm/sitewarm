@@ -387,16 +387,28 @@ func WriteJSON(w io.Writer, r *Report) error {
 }
 
 // WriteCSV writes one row per result with the columns url,status,state.
-// status is the HTTP status code, empty when there was no response.
+// status is the HTTP status code, empty when there was no response. A HEAD
+// run adds a fourth column, method, whose value is HEAD on every row, so the
+// diagnostic nature of the run travels with the data; GET runs keep the three
+// columns.
 func WriteCSV(w io.Writer, r *Report) error {
 	cw := csv.NewWriter(w)
-	cw.Write([]string{"url", "status", "state"})
+	head := r.Settings.Method == probe.MethodHead
+	header := []string{"url", "status", "state"}
+	if head {
+		header = append(header, "method")
+	}
+	cw.Write(header)
 	for _, e := range r.Results {
 		status := ""
 		if e.HTTPStatus != 0 {
 			status = strconv.Itoa(e.HTTPStatus)
 		}
-		cw.Write([]string{e.URL, status, string(e.State)})
+		row := []string{e.URL, status, string(e.State)}
+		if head {
+			row = append(row, probe.MethodHead)
+		}
+		cw.Write(row)
 	}
 	cw.Flush()
 	return cw.Error()

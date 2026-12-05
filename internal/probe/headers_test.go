@@ -31,131 +31,6 @@ func TestNormalizeMethod(t *testing.T) {
 	}
 }
 
-func TestParseRequestHeadersAccepted(t *testing.T) {
-	h, err := ParseRequestHeaders([]string{
-		"X-Cache-Debug: 1",
-		"fastly-debug:1",
-		"Accept-Language:  fr-FR ",
-		"X-Empty:",
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := http.Header{
-		"X-Cache-Debug":   {"1"},
-		"Fastly-Debug":    {"1"},
-		"Accept-Language": {"fr-FR"},
-		"X-Empty":         {""},
-	}
-	if !reflect.DeepEqual(h, want) {
-		t.Fatalf("got %v, want %v", h, want)
-	}
-	if h, err := ParseRequestHeaders(nil); err != nil || len(h) != 0 {
-		t.Fatalf("no headers: %v, %v", h, err)
-	}
-}
-
-func TestParseRequestHeadersRefused(t *testing.T) {
-	long := strings.Repeat("a", MaxHeaderNameLen+1)
-	var tooMany []string
-	for i := 0; i <= MaxRequestHeaders; i++ {
-		tooMany = append(tooMany, "X-H"+strings.Repeat("a", i)+": 1")
-	}
-	for _, tc := range []struct {
-		name  string
-		lines []string
-	}{
-		{"host", []string{"Host: evil.example"}},
-		{"host lower case", []string{"host: evil.example"}},
-		{"content-length", []string{"Content-Length: 0"}},
-		{"content-encoding", []string{"Content-Encoding: gzip"}},
-		{"connection", []string{"Connection: close"}},
-		{"keep-alive", []string{"Keep-Alive: 5"}},
-		{"transfer-encoding", []string{"Transfer-Encoding: chunked"}},
-		{"te", []string{"TE: trailers"}},
-		{"upgrade", []string{"Upgrade: websocket"}},
-		{"expect", []string{"Expect: 100-continue"}},
-		{"cookie", []string{"Cookie: a=b"}},
-		{"cookie2", []string{"Cookie2: a=b"}},
-		{"authorization", []string{"Authorization: Bearer x"}},
-		{"proxy-authorization", []string{"Proxy-Authorization: Basic x"}},
-		{"proxy prefix", []string{"Proxy-Connection: keep-alive"}},
-		{"proxy prefix other", []string{"proxy-foo: 1"}},
-		{"user-agent", []string{"User-Agent: Mozilla/5.0 Safari/537.36"}},
-		{"user-agent lower case", []string{"user-agent: x"}},
-		{"from", []string{"From: googlebot(at)googlebot.com"}},
-		{"x-forwarded-for", []string{"X-Forwarded-For: 66.249.66.1"}},
-		{"forwarded", []string{"Forwarded: for=66.249.66.1"}},
-		{"x-real-ip", []string{"X-Real-IP: 66.249.66.1"}},
-		{"true-client-ip", []string{"True-Client-IP: 1.2.3.4"}},
-		{"cf-connecting-ip", []string{"CF-Connecting-IP: 1.2.3.4"}},
-		{"sec- prefix", []string{"Sec-Fetch-Site: same-origin"}},
-		{"pragma", []string{"Pragma: no-cache"}},
-		// A value that names a crawler is refused whatever header carries it.
-		{"googlebot value", []string{"X-Original-UA: Googlebot/2.1"}},
-		{"bingbot value", []string{"X-Test: Mozilla/5.0 (compatible; bingbot/2.0)"}},
-		{"googlebot mixed case", []string{"X-Test: GoOgLeBoT"}},
-		{"duckduckbot value", []string{"X-Test: DuckDuckBot/1.1"}},
-		{"no colon", []string{"X-Cache-Debug"}},
-		{"empty name", []string{": value"}},
-		{"space in name", []string{"X Bad: 1"}},
-		{"name with control", []string{"X-Bad\r\nX-Evil: 1"}},
-		{"name too long", []string{long + ": 1"}},
-		{"newline in value", []string{"X-Test: a\r\nX-Evil: 1"}},
-		{"NUL in value", []string{"X-Test: a\x00b"}},
-		{"DEL in value", []string{"X-Test: a\x7fb"}},
-		{"value too long", []string{"X-Test: " + strings.Repeat("a", MaxHeaderValueLen+1)}},
-		{"duplicate", []string{"X-Test: 1", "x-test: 2"}},
-		{"too many", tooMany},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			h, err := ParseRequestHeaders(tc.lines)
-			if err == nil {
-				t.Fatalf("accepted %q -> %v", tc.lines, h)
-			}
-		})
-	}
-}
-
-func TestParseRequestHeadersLimitsAreInclusive(t *testing.T) {
-	var ok []string
-	for i := 0; i < MaxRequestHeaders; i++ {
-		ok = append(ok, "X-H"+strings.Repeat("a", i)+": 1")
-	}
-	if _, err := ParseRequestHeaders(ok); err != nil {
-		t.Fatalf("%d headers should pass: %v", MaxRequestHeaders, err)
-	}
-	if _, err := ParseRequestHeaders([]string{"X-V: " + strings.Repeat("a", MaxHeaderValueLen)}); err != nil {
-		t.Fatalf("a value of %d bytes should pass: %v", MaxHeaderValueLen, err)
-	}
-	if _, err := ParseRequestHeaders([]string{strings.Repeat("a", MaxHeaderNameLen) + ": 1"}); err != nil {
-		t.Fatalf("a name of %d bytes should pass: %v", MaxHeaderNameLen, err)
-	}
-}
-
-// An error may name a header but must never repeat a value, because a
-// mistyped secret would end up in a log.
-func TestParseRequestHeadersErrorsNeverEchoValues(t *testing.T) {
-	const secret = "s3cr3t-token-value"
-	for _, line := range []string{
-		secret,                                   // no colon: the whole line may be a secret
-		"Authorization: " + secret,               // refused name
-		"Cookie: session=" + secret,              // refused name
-		"X-Test: googlebot " + secret,            // refused value
-		"X-Test: " + secret + "\r\nX-Evil",       // control characters
-		"X-Test: " + strings.Repeat(secret, 100), // too long
-		secret + " bad name: 1",                  // invalid name
-	} {
-		_, err := ParseRequestHeaders([]string{line})
-		if err == nil {
-			t.Fatalf("accepted %q", line)
-		}
-		if strings.Contains(err.Error(), secret) {
-			t.Errorf("error for %.40q repeats the value: %v", line, err)
-		}
-	}
-}
-
 func TestParseResponseHeaderNames(t *testing.T) {
 	got, err := ParseResponseHeaderNames([]string{"x-cache", " CF-Cache-Status ", "X-Cache", "", "age"})
 	if err != nil {
@@ -170,6 +45,17 @@ func TestParseResponseHeaderNames(t *testing.T) {
 	for i := 0; i <= MaxResponseHeaders; i++ {
 		many = append(many, "X-R"+strings.Repeat("a", i))
 	}
+	for _, ok := range []string{"Cache-Status", "CF-Cache-Status", "X-Cache", "Age", "X-Served-By", "X-Vercel-Cache"} {
+		if _, err := ParseResponseHeaderNames([]string{ok}); err != nil {
+			t.Errorf("%s must be recordable: %v", ok, err)
+		}
+	}
+	for _, name := range []string{"Set-Cookie", "Www-Authenticate", "Location", "X-Auth-Token"} {
+		_, err := ParseResponseHeaderNames([]string{name})
+		if RuleOf(err) != RuleSecretResponse {
+			t.Errorf("%s: rule %q, want %q", name, RuleOf(err), RuleSecretResponse)
+		}
+	}
 	for name, in := range map[string][]string{
 		"set-cookie":      {"Set-Cookie"},
 		"set-cookie lc":   {"set-cookie"},
@@ -181,6 +67,16 @@ func TestParseResponseHeaderNames(t *testing.T) {
 		"name too long":   {long},
 		"too many":        many,
 		"control in name": {"X-Ba\r\nd"},
+
+		"www-authenticate":    {"WWW-Authenticate"},
+		"proxy-authenticate":  {"Proxy-Authenticate"},
+		"authentication-info": {"Authentication-Info"},
+		"location":            {"Location"},
+		"content-location":    {"Content-Location"},
+		"x-auth-token":        {"X-Auth-Token"},
+		"x-csrf-token":        {"X-CSRF-Token"},
+		"x-session-id":        {"X-Session-Id"},
+		"x-api-key":           {"X-Api-Key"},
 	} {
 		if got, err := ParseResponseHeaderNames(in); err == nil {
 			t.Errorf("%s: accepted %q -> %v", name, in, got)
@@ -314,7 +210,7 @@ func TestDoHeadReadsNoIndexOnlyFromHeader(t *testing.T) {
 
 func TestDoSendsExtraHeadersAndKeepsHonestUserAgent(t *testing.T) {
 	srv, seen := recordingServer(t, func(http.ResponseWriter, *http.Request) {})
-	extra, err := ParseRequestHeaders([]string{"X-Cache-Debug: 1", "Accept-Language: fr-FR"})
+	extra, err := ParseRequestHeaders([]string{"X-Cache-Debug: 1", "Fastly-Debug: 1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +221,7 @@ func TestDoSendsExtraHeadersAndKeepsHonestUserAgent(t *testing.T) {
 		t.Fatalf("saw %d requests", len(got))
 	}
 	h := got[0].header
-	if h.Get("X-Cache-Debug") != "1" || h.Get("Accept-Language") != "fr-FR" {
+	if h.Get("X-Cache-Debug") != "1" || h.Get("Fastly-Debug") != "1" {
 		t.Errorf("extra headers missing: %v", h)
 	}
 	if ua := h.Get("User-Agent"); ua != desktop.Header.Get("User-Agent") || !strings.Contains(ua, "sitewarm/test (+"+RepoURL+")") {

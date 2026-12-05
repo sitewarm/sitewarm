@@ -84,6 +84,31 @@ func TestBuildRecordsOnlyRequestedResponseHeaders(t *testing.T) {
 	}
 }
 
+func TestWriteCSVMethodColumnOnlyForHead(t *testing.T) {
+	failOn, _ := ParseFailOn(DefaultFailOn)
+	for method, wantHeader := range map[string]string{
+		"GET":  "url,status,state",
+		"HEAD": "url,status,state,method",
+	} {
+		r := &Report{Settings: Settings{Method: method}}
+		Build(r, []verify.Outcome{hitOutcome(method)}, failOn)
+		var b bytes.Buffer
+		if err := WriteCSV(&b, r); err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(b.String()), "\n")
+		if lines[0] != wantHeader {
+			t.Errorf("%s: header %q, want %q", method, lines[0], wantHeader)
+		}
+		if method == "HEAD" && !strings.HasSuffix(lines[1], ",HEAD") {
+			t.Errorf("row %q lacks the method", lines[1])
+		}
+		if method == "GET" && strings.Count(lines[1], ",") != 2 {
+			t.Errorf("GET row changed shape: %q", lines[1])
+		}
+	}
+}
+
 func TestWriteTableHeadLabel(t *testing.T) {
 	failOn, _ := ParseFailOn(DefaultFailOn)
 	for method, want := range map[string]bool{"GET": false, "HEAD": true} {

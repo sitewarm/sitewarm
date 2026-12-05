@@ -180,7 +180,8 @@ written when the arguments are invalid.
 
 `--format csv` writes the columns `url,status,state`, one row per URL and
 profile, so each URL appears once per profile. `status` is the HTTP status
-code, empty when there was no response.
+code, empty when there was no response. A `--method head` run adds a fourth
+column, `method`, with `HEAD` on every row; `get` runs keep three columns.
 
 ### HEAD mode and diagnostic headers
 
@@ -201,24 +202,35 @@ without retries. sitewarm does not fall back to GET: rerun with
 `X-Robots-Tag`; `meta robots` and `canonical` are not read.
 
 `--header 'Name: value'` (repeatable) sends extra request headers, for example
-a cache debug header a CDN understands. These are refused at startup, before
-any request: `Host`, `Content-Length`, `Content-Encoding`, `Connection`,
-`Keep-Alive`, `Transfer-Encoding`, `TE`, `Trailer`, `Upgrade`, `Expect`,
-`Cookie`, `Authorization`, `Proxy-*`, `Sec-*`, `Pragma` (sitewarm sets it to
-read Akamai cache headers), `User-Agent` (the honest User-Agent is fixed),
-`From`, and address headers such as `X-Forwarded-For`, `Forwarded`,
-`X-Real-IP`, `True-Client-IP` and `CF-Connecting-IP`; and any value that names
-a search engine or other crawler, such as `Googlebot` or `bingbot`. At most 10
-headers, names up to 64 bytes and values up to 512 bytes. Error messages name
-the header but never print a value, and the report records header names only
-(`settings.request_headers`), never values.
+a cache debug header a CDN understands. Only an allowlist of diagnostic headers
+can be sent, because every request may also warm the cache and a header that
+changes the cached representation could poison it: `Fastly-Debug`,
+`X-Cache-Debug`, and `Pragma` limited to Akamai debug tokens such as
+`akamai-x-get-request-id` (added to the tokens sitewarm already sends). Anything
+else is refused at startup, before any request, including `Range`, `Accept*`,
+`Cache-Control`, `If-*`, `X-Forwarded-Host`, `X-Forwarded-Proto`,
+`X-Original-URL`, `X-Rewrite-URL` and `X-HTTP-Method-Override`. A second layer
+refuses, even if the allowlist grows, hop-by-hop headers (`Host`,
+`Content-Length`, `Connection`, `Transfer-Encoding`, `Trailer`, ...), `Cookie`,
+`Authorization`, `Proxy-*`, `Sec-*`, `User-Agent` (the honest User-Agent is
+fixed), `From`, `Via` and client-address headers (`X-Forwarded-For`,
+`Forwarded`, `X-Real-IP`, `X-Client-IP`, `True-Client-IP`, `CF-Connecting-IP`
+and similar). A value that names a search engine or other crawler is refused
+too. The list is `allowedRequestHeaders` in `internal/probe/reqheaders.go`. At
+most 10 headers, names up to 64 bytes and values up to 512 bytes. Error
+messages name the header but never print a value, and the report records header
+names only (`settings.request_headers`), never values.
 
 `--response-header Name` (repeatable, or comma-separated) records, for each
 result, the values of the named response headers that were present, in the
 `response_headers` field, so cache-status style headers can be inspected.
 Values are joined with `, `, control characters become spaces and each value
-is cut to 256 bytes (ending in `...`). At most 10 names; `Set-Cookie` and
-credential headers cannot be recorded.
+is cut to 256 bytes (ending in `...`). At most 10 names. Headers that can carry
+secrets are refused: `Set-Cookie`, `Www-Authenticate`, `Proxy-Authenticate`,
+`Authentication-Info`, `Location`, `Content-Location`, credential headers, and
+any name containing `token`, `secret`, `password`, `session`, `api-key` or
+`csrf`. Cache-status headers such as `Cache-Status`, `CF-Cache-Status`,
+`X-Cache`, `Age` and `X-Served-By` are fine.
 
 From Go, set `Options.Method` (`"get"` or `"head"`), `Options.Headers`
 (`[]string` of `Name: value`) and `Options.ResponseHeaders` (`[]string` of

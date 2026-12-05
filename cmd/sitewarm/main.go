@@ -183,7 +183,7 @@ func scanCmd(ctx context.Context, e env, code *int) *cobra.Command {
 	f.StringVar(&opts.AcceptLanguage, "accept-language", "", "Accept-Language for the browser presets")
 	f.StringSliceVar(&opts.CookieHosts, "cookie-hosts", nil, "hosts allowed to receive SITEWARM_COOKIE_<PROFILE> cookies (HTTPS only)")
 	f.StringVar(&opts.Method, "method", opts.Method, "request method: get, or head (diagnostic: HEAD does not warm caches)")
-	f.StringArrayVar(&opts.Headers, "header", nil, "extra request header 'Name: value', repeatable (Host, Cookie, Authorization, User-Agent and similar are refused; only names are reported)")
+	f.StringArrayVar(&opts.Headers, "header", nil, "extra request header 'Name: value', repeatable (only cache debug headers are allowed: Fastly-Debug, X-Cache-Debug, Akamai Pragma tokens; only names are reported)")
 	f.StringSliceVar(&opts.ResponseHeaders, "response-header", nil, "response header name to record per URL in the report, repeatable or comma-separated")
 	f.IntVar(&opts.Concurrency, "concurrency", opts.Concurrency, "requests in flight at once")
 	f.Float64Var(&opts.RPS, "rps", opts.RPS, "global requests per second, retries included")

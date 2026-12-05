@@ -79,11 +79,12 @@ type Options struct {
 	// Method is "get" (the default) or "head", case-insensitive. HEAD is a
 	// diagnostic: it does not warm a cache, and the report says so.
 	Method string
-	// Headers are extra request headers as "Name: value" lines, for example a
-	// CDN cache debug header. At most 10; Host, Content-Length, Connection,
-	// Transfer-Encoding, Cookie, Authorization, Proxy-* and User-Agent (and
-	// other hop-by-hop, client-identity and crawler-impersonating headers)
-	// are refused. Only the names reach the report.
+	// Headers are extra request headers as "Name: value" lines. Only an
+	// allowlist of cache debug headers is accepted (Fastly-Debug,
+	// X-Cache-Debug, Pragma with Akamai debug tokens); anything that could
+	// change the cached representation is refused, and so are hop-by-hop,
+	// Cookie, Authorization, Proxy-*, User-Agent and client-address headers.
+	// At most 10. Only the names reach the report.
 	Headers []string
 	// ResponseHeaders names response headers to record per URL (at most 10;
 	// values are cut to 256 bytes; Set-Cookie and credentials are refused).

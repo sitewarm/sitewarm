@@ -190,8 +190,11 @@ func TestScanMethodAndHeaderValidation(t *testing.T) {
 		{"connection", func(o *sitewarm.Options) { o.Headers = []string{"Connection: close"} }},
 		{"transfer-encoding", func(o *sitewarm.Options) { o.Headers = []string{"Transfer-Encoding: chunked"} }},
 		{"proxy", func(o *sitewarm.Options) { o.Headers = []string{"Proxy-Authorization: x"} }},
-		{"crawler value", func(o *sitewarm.Options) { o.Headers = []string{"X-Test: Googlebot"} }},
-		{"value too long", func(o *sitewarm.Options) { o.Headers = []string{"X-Test: " + long} }},
+		{"crawler value", func(o *sitewarm.Options) { o.Headers = []string{"X-Cache-Debug: Googlebot"} }},
+		{"value too long", func(o *sitewarm.Options) { o.Headers = []string{"X-Cache-Debug: " + long} }},
+		{"cache-poisoning header", func(o *sitewarm.Options) { o.Headers = []string{"X-Forwarded-Host: evil.example"} }},
+		{"range", func(o *sitewarm.Options) { o.Headers = []string{"Range: bytes=0-1"} }},
+		{"response location", func(o *sitewarm.Options) { o.ResponseHeaders = []string{"Location"} }},
 		{"response set-cookie", func(o *sitewarm.Options) { o.ResponseHeaders = []string{"Set-Cookie"} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

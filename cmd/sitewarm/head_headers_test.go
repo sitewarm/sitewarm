@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -95,10 +96,12 @@ func TestScanFlagsRefuseBadInput(t *testing.T) {
 		{"user-agent", []string{"--header", "User-Agent: Googlebot/2.1 " + secretish}},
 		{"no colon", []string{"--header", secretish}},
 		{"set-cookie response", []string{"--response-header", "Set-Cookie"}},
+		{"cache-poisoning header", []string{"--header", "X-Forwarded-Host: " + secretish}},
+		{"x-client-ip", []string{"--header", "X-Client-IP: " + secretish}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var hits int
-			srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits++ }))
+			var hits atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
 			defer srv.Close()
 			h := newHarness()
 			args := append([]string{"scan", "--top-from", csvFor(t, srv.URL+"/a"), "--rps", "0"}, tc.args...)
@@ -108,7 +111,7 @@ func TestScanFlagsRefuseBadInput(t *testing.T) {
 			if strings.Contains(h.stderr.String(), secretish) || strings.Contains(h.stdout.String(), secretish) {
 				t.Errorf("a header value was echoed: %q", h.stderr.String())
 			}
-			if hits != 0 {
+			if hits.Load() != 0 {
 				t.Error("a request was sent")
 			}
 		})

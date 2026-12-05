@@ -242,7 +242,7 @@ func (p *Prober) fetch(ctx context.Context, u *url.URL, prof Profile) fetchResul
 	}
 	// Whatever the operator sent, the User-Agent is the profile's honest one.
 	req.Header.Set("User-Agent", prof.Header.Get("User-Agent"))
-	req.Header.Set("Pragma", cdn.AkamaiPragma)
+	req.Header.Set("Pragma", pragmaValue(p.extra, cdn.AkamaiPragma))
 	if prof.Cookie != "" && u.Scheme == "https" && p.cookieHosts[strings.ToLower(u.Hostname())] {
 		req.Header.Set("Cookie", prof.Cookie)
 	}

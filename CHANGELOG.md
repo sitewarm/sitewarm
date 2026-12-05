@@ -16,10 +16,12 @@ the public API.
   reported per URL as `client-error`, without retries and without falling back
   to GET.
 - `--header 'Name: value'` (repeatable; Go: `Options.Headers`) sends extra
-  request headers, such as a CDN cache debug header. Hop-by-hop, credential
-  (`Cookie`, `Authorization`, `Proxy-*`), `User-Agent`, client-address and
-  crawler-impersonating headers are refused, and count and size are capped.
-  Only header names are reported, never values.
+  request headers, limited to an allowlist of cache debug headers
+  (`Fastly-Debug`, `X-Cache-Debug`, Akamai debug `Pragma` tokens) so a warming
+  request cannot poison a cache. Everything else is refused, and hop-by-hop,
+  credential, `User-Agent`, client-address and crawler-impersonating headers
+  are refused again by a second layer. Count and size are capped. Only header
+  names are reported, never values.
 - `--response-header Name` (repeatable; Go: `Options.ResponseHeaders`) records
   the named response headers per result in the new optional `response_headers`
   field, each value cut to 256 bytes.
