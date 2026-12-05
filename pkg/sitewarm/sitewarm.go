@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"time"
 
 	"github.com/sitewarm/sitewarm/internal/cdn"
@@ -75,6 +76,19 @@ type Options struct {
 	Cookies map[string]string
 	// CookieHosts are the only hosts that receive cookies, over HTTPS only.
 	CookieHosts []string
+	// Method is "get" (the default) or "head", case-insensitive. HEAD is a
+	// diagnostic: it does not warm a cache, and the report says so.
+	Method string
+	// Headers are extra request headers as "Name: value" lines. Only an
+	// allowlist of cache debug headers is accepted (Fastly-Debug,
+	// X-Cache-Debug, Pragma with Akamai debug tokens); anything that could
+	// change the cached representation is refused, and so are hop-by-hop,
+	// Cookie, Authorization, Proxy-*, User-Agent and client-address headers.
+	// At most 10. Only the names reach the report.
+	Headers []string
+	// ResponseHeaders names response headers to record per URL (at most 10;
+	// values are cut to 256 bytes; Set-Cookie and credentials are refused).
+	ResponseHeaders []string
 
 	Concurrency   int
 	RPS           float64
@@ -95,6 +109,7 @@ func DefaultOptions() Options {
 	return Options{
 		Top:           DefaultTop,
 		Profiles:      []string{"desktop", "mobile"},
+		Method:        "get",
 		Concurrency:   DefaultConcurrency,
 		RPS:           DefaultRPS,
 		RetryInterval: DefaultRetryInterval,
@@ -128,10 +143,24 @@ func Scan(ctx context.Context, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, configErr(err)
 	}
+	method, err := probe.NormalizeMethod(opts.Method)
+	if err != nil {
+		return nil, configErr(err)
+	}
+	extra, err := probe.ParseRequestHeaders(opts.Headers)
+	if err != nil {
+		return nil, configErr(err)
+	}
+	respHeaders, err := probe.ParseResponseHeaderNames(opts.ResponseHeaders)
+	if err != nil {
+		return nil, configErr(err)
+	}
 	prober, err := probe.New(probe.Config{
 		CookieHosts:    opts.CookieHosts,
 		RequestTimeout: opts.RequestTimeout,
 		Transport:      opts.Transport,
+		Method:         method,
+		Headers:        extra,
 	}, profiles)
 	if err != nil {
 		return nil, configErr(err)
@@ -149,8 +178,15 @@ func Scan(ctx context.Context, opts Options) (*Result, error) {
 			RetryInterval: opts.RetryInterval.String(),
 			MaxWait:       opts.MaxWait.String(),
 			RunTimeout:    opts.RunTimeout.String(),
+			Method:        method,
+			// Names only: header values are never reported.
+			ResponseHeaders: respHeaders,
 		},
 	}
+	for name := range extra {
+		res.Settings.RequestHeaders = append(res.Settings.RequestHeaders, name)
+	}
+	slices.Sort(res.Settings.RequestHeaders)
 	for _, p := range profiles {
 		res.Settings.Profiles = append(res.Settings.Profiles, p.Name)
 	}
