@@ -125,9 +125,15 @@ type Entry struct {
 	// Warmed is true when the reported measurement came after the URL had
 	// already been requested once in this run, or the first response was
 	// already a HIT. It is false for a single request that was not a HIT.
-	Warmed   bool     `json:"warmed"`
-	Detail   string   `json:"detail,omitempty"`
-	Warnings []string `json:"warnings,omitempty"`
+	Warmed bool `json:"warmed"`
+	// Method is the request method of the reported measurement: GET or HEAD.
+	// It is left out for a URL that was never requested.
+	Method string `json:"method,omitempty"`
+	// ResponseHeaders holds the values of the response headers the run was
+	// asked to record (--response-header), when present, cut to 256 bytes.
+	ResponseHeaders map[string]string `json:"response_headers,omitempty"`
+	Detail          string            `json:"detail,omitempty"`
+	Warnings        []string          `json:"warnings,omitempty"`
 }
 
 // Summary aggregates the entries.
@@ -153,7 +159,18 @@ type Settings struct {
 	FailOn        []string `json:"fail_on"`
 	// IgnoreRobots is set when --from-sitemap ran without robots.txt.
 	IgnoreRobots bool `json:"ignore_robots,omitempty"`
+	// Method is the request method of the run: GET or HEAD. A HEAD run is a
+	// diagnostic: it does not warm caches.
+	Method string `json:"method,omitempty"`
+	// RequestHeaders lists the names, never the values, of the extra request
+	// headers the run sent.
+	RequestHeaders []string `json:"request_headers,omitempty"`
+	// ResponseHeaders lists the response headers recorded per result.
+	ResponseHeaders []string `json:"response_headers,omitempty"`
 }
+
+// DiagnosticHead is printed on every HEAD run.
+const DiagnosticHead = "diagnostic: HEAD requests do not warm caches"
 
 // Report is the scan result.
 type Report struct {
@@ -184,11 +201,19 @@ func Build(r *Report, outcomes []verify.Outcome, failOn FailOn) {
 	r.Tool = "sitewarm"
 	r.Settings.FailOn = failOn.List()
 	r.DurationMS = r.FinishedAt.Sub(r.StartedAt).Milliseconds()
-	r.Warnings = append([]string{WarnSinglePoP, WarnVariants}, r.Warnings...)
+	head := r.Settings.Method == probe.MethodHead
+	standing := []string{WarnSinglePoP, WarnVariants}
+	if head {
+		standing = append([]string{DiagnosticHead}, standing...)
+	}
+	r.Warnings = append(standing, r.Warnings...)
 	s := Summary{ByState: map[cdn.State]int{}}
 	r.Results = make([]Entry, 0, len(outcomes))
 	for _, o := range outcomes {
 		e := entry(o)
+		if o.Last != nil {
+			e.ResponseHeaders = probe.CaptureHeaders(o.Last.Header, r.Settings.ResponseHeaders)
+		}
 		e.Failed = failOn.Fails(e.State, e.Indexability)
 		s.Total++
 		s.ByState[e.State]++
@@ -206,6 +231,9 @@ func Build(r *Report, outcomes []verify.Outcome, failOn FailOn) {
 	noneVerified := s.ByState[cdn.SkippedRobots] == s.Total
 	s.Passed = s.Failed == 0 && !noneVerified
 	s.Verdict = verdict(s, noneVerified)
+	if head {
+		s.Verdict = headVerdict(s.Verdict)
+	}
 	r.Summary = s
 }
 
@@ -228,6 +256,16 @@ func verdict(s Summary, noneVerified bool) string {
 	default:
 		return verdictPass
 	}
+}
+
+// headVerdict relabels the verdict of a HEAD run: the cache states are what
+// the CDN reported for HEAD, which does not warm it, so a pass never says the
+// cache was verified.
+func headVerdict(v string) string {
+	if v == verdictPass {
+		return DiagnosticHead + "; cache states are as reported for HEAD, not a warm verification; deploy freshness not verified"
+	}
+	return DiagnosticHead + "; " + v
 }
 
 // SkippedOutcome is the outcome of a pair that robots.txt kept from being
@@ -263,6 +301,12 @@ func entry(o verify.Outcome) Entry {
 	last := o.Last
 	if last == nil {
 		return e
+	}
+	e.Method = last.Method
+	if last.Method == probe.MethodHead {
+		// HEAD never warms a cache: a hit seen with HEAD does not mean the
+		// URL was warmed.
+		e.Warmed = false
 	}
 	if last.HasTTFB {
 		e.TTFBFinalMS = ms(last.TTFB)
@@ -368,6 +412,10 @@ var attention = map[cdn.State]bool{
 // WriteTable writes a human-readable summary. Failed rows are marked ✗ and
 // highlighted states !.
 func WriteTable(w io.Writer, r *Report) error {
+	if r.Settings.Method == probe.MethodHead {
+		fmt.Fprintln(w, DiagnosticHead)
+		fmt.Fprintln(w)
+	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "STATE\tPROFILE\tURL\tCDN\tPOP\tTTFB 1st→last\tTO HIT\tINDEX\t")
 	for _, e := range r.Results {

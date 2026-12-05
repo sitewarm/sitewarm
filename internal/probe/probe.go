@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -35,6 +36,12 @@ type Config struct {
 	RequestTimeout time.Duration
 	// Transport defaults to a clone of http.DefaultTransport.
 	Transport http.RoundTripper
+	// Method is MethodGet (the default) or MethodHead. HEAD is diagnostic: it
+	// does not warm a cache.
+	Method string
+	// Headers are extra request headers chosen by the operator, parsed by
+	// ParseRequestHeaders.
+	Headers http.Header
 }
 
 // Prober sends requests. It is safe for concurrent use.
@@ -42,6 +49,8 @@ type Prober struct {
 	client      *http.Client
 	timeout     time.Duration
 	cookieHosts map[string]bool
+	method      string
+	extra       http.Header
 }
 
 // New validates the configuration against the profiles that will be used.
@@ -56,6 +65,13 @@ func New(cfg Config, profiles []Profile) (*Prober, error) {
 		if p.Cookie != "" && len(hosts) == 0 {
 			return nil, ErrCookieHostsRequired
 		}
+	}
+	method, err := NormalizeMethod(cfg.Method)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkRequestHeaders(cfg.Headers); err != nil {
+		return nil, err
 	}
 	transport := cfg.Transport
 	if transport == nil {
@@ -79,6 +95,8 @@ func New(cfg Config, profiles []Profile) (*Prober, error) {
 		},
 		timeout:     timeout,
 		cookieHosts: hosts,
+		method:      method,
+		extra:       cfg.Headers.Clone(),
 	}, nil
 }
 
@@ -90,6 +108,8 @@ type Hop struct {
 
 // Observation is the outcome of one request (one attempt), redirects included.
 type Observation struct {
+	// Method is the request method used: GET or HEAD.
+	Method   string
 	Start    time.Time
 	URL      string
 	FinalURL string
@@ -125,7 +145,7 @@ func isRedirect(status int) bool {
 // Do requests rawURL with the profile, following up to MaxRedirects
 // same-site redirects.
 func (p *Prober) Do(ctx context.Context, rawURL string, prof Profile) Observation {
-	obs := Observation{Start: time.Now(), URL: rawURL}
+	obs := Observation{Method: p.method, Start: time.Now(), URL: rawURL}
 	start, err := url.Parse(rawURL)
 	if err != nil {
 		obs.Err = err
@@ -209,7 +229,7 @@ func (p *Prober) fetch(ctx context.Context, u *url.URL, prof Profile) fetchResul
 		WroteRequest:         func(httptrace.WroteRequestInfo) { mark(&wrote) },
 		GotFirstResponseByte: func() { mark(&firstByte) },
 	}
-	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), http.MethodGet, u.String(), nil)
+	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, trace), p.method, u.String(), nil)
 	if err != nil {
 		return fetchResult{err: err}
 	}
@@ -217,6 +237,11 @@ func (p *Prober) fetch(ctx context.Context, u *url.URL, prof Profile) fetchResul
 	if req.Header == nil {
 		req.Header = http.Header{}
 	}
+	for name, vals := range p.extra {
+		req.Header[name] = slices.Clone(vals)
+	}
+	// Whatever the operator sent, the User-Agent is the profile's honest one.
+	req.Header.Set("User-Agent", prof.Header.Get("User-Agent"))
 	req.Header.Set("Pragma", cdn.AkamaiPragma)
 	if prof.Cookie != "" && u.Scheme == "https" && p.cookieHosts[strings.ToLower(u.Hostname())] {
 		req.Header.Set("Cookie", prof.Cookie)
@@ -233,8 +258,15 @@ func (p *Prober) fetch(ctx context.Context, u *url.URL, prof Profile) fetchResul
 		r.ttfb, r.hasTTFB = firstByte.Sub(wrote), true
 	}
 	mu.Unlock()
-	analyze := resp.StatusCode >= 200 && resp.StatusCode < 300
-	r.body = readBody(resp, analyze)
+	ok := resp.StatusCode >= 200 && resp.StatusCode < 300
+	head := p.method == MethodHead
+	r.body = readBody(resp, ok && !head)
+	if ok && head {
+		// A HEAD response has no body: only X-Robots-Tag can say noindex.
+		if tag := resp.Header.Values("X-Robots-Tag"); xRobotsNoIndex(tag) {
+			r.body.Indexability, r.body.Detail = NoIndex, "X-Robots-Tag: "+strings.Join(tag, ", ")
+		}
+	}
 	if r.body.Err != nil {
 		// A body that cannot be fully downloaded within the deadline is an
 		// error: the CDN may not have cached it.

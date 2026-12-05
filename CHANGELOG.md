@@ -7,6 +7,29 @@ the public API.
 
 ## [Unreleased]
 
+### Added
+
+- `--method head` (Go: `Options.Method`) probes with HEAD instead of GET. It is
+  labelled as a diagnostic everywhere (table, stderr, `warnings`, `verdict`):
+  HEAD does not warm caches, so `warmed` is always `false` and a pass never says
+  the cache was verified. A server that answers HEAD with `405` or `501` is
+  reported per URL as `client-error`, without retries and without falling back
+  to GET.
+- `--header 'Name: value'` (repeatable; Go: `Options.Headers`) sends extra
+  request headers, such as a CDN cache debug header. Hop-by-hop, credential
+  (`Cookie`, `Authorization`, `Proxy-*`), `User-Agent`, client-address and
+  crawler-impersonating headers are refused, and count and size are capped.
+  Only header names are reported, never values.
+- `--response-header Name` (repeatable; Go: `Options.ResponseHeaders`) records
+  the named response headers per result in the new optional `response_headers`
+  field, each value cut to 256 bytes.
+- The JSON report has optional `method` in `settings` and in each result, and
+  optional `request_headers` and `response_headers` in `settings`. They are
+  additive: existing fields are unchanged, and the report carries no schema
+  version, so none changes. In Go, `Result` entries have `Method` and
+  `ResponseHeaders`, and `Result.Settings` has `Method`, `RequestHeaders` and
+  `ResponseHeaders`.
+
 ## [1.1.0-rc.1] - 2026-10-27
 
 ### Added
