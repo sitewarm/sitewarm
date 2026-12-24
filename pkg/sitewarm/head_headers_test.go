@@ -141,6 +141,7 @@ func TestScanHeadNotSupportedIsReportedPerURLWithoutFallback(t *testing.T) {
 		})
 		o := fastOptions(writeCSV(t, srv.URL+"/nohead", srv.URL+"/ok"))
 		o.Method = "head"
+		o.FailOn = sitewarm.StrictFailOn
 		res, err := sitewarm.Scan(context.Background(), o)
 		if err != nil {
 			t.Fatal(err)
@@ -156,7 +157,7 @@ func TestScanHeadNotSupportedIsReportedPerURLWithoutFallback(t *testing.T) {
 			t.Errorf("status %d: states %v", status, perURL)
 		}
 		if res.Summary.Passed {
-			t.Errorf("status %d: a URL that refuses HEAD must fail the run by default", status)
+			t.Errorf("status %d: a URL that refuses HEAD must fail the run with the strict --fail-on", status)
 		}
 		n := 0
 		for _, w := range seen() {

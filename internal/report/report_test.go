@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -10,8 +11,32 @@ import (
 	"github.com/sitewarm/sitewarm/internal/verify"
 )
 
-func TestDefaultFailOn(t *testing.T) {
+func TestDefaultFailOnIsRealBreakageOnly(t *testing.T) {
 	f, err := ParseFailOn(DefaultFailOn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"error", "incomplete", "noindex"}; !reflect.DeepEqual(f.List(), want) {
+		t.Fatalf("default --fail-on = %v, want %v", f.List(), want)
+	}
+	for _, st := range []cdn.State{cdn.Miss, cdn.Bypass, cdn.Stale} {
+		if f.Fails(st, probe.Indexable) {
+			t.Errorf("%s must not fail by default", st)
+		}
+	}
+	for _, st := range []cdn.State{cdn.Error, cdn.Incomplete} {
+		if !f.Fails(st, "") {
+			t.Errorf("%s must fail by default", st)
+		}
+	}
+	if !f.Fails(cdn.Hit, probe.NoIndex) {
+		t.Error("noindex must fail by default")
+	}
+}
+
+// Strict 1.1 default, spelled out: an explicit value behaves as before.
+func TestStrictFailOn(t *testing.T) {
+	f, err := ParseFailOn(StrictFailOn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +93,7 @@ func TestParseFailOn(t *testing.T) {
 }
 
 func TestBuildSummaryAndRedaction(t *testing.T) {
-	failOn, _ := ParseFailOn(DefaultFailOn)
+	failOn, _ := ParseFailOn(StrictFailOn)
 	hit := probe.Observation{Header: map[string][]string{"Set-Cookie": {"session=secret"}, "Cf-Cache-Status": {"HIT"}}, Status: 200, Indexability: probe.Indexable}
 	outs := []verify.Outcome{
 		{State: cdn.Hit, GotHit: true, Last: &hit, First: &hit},
@@ -82,7 +107,7 @@ func TestBuildSummaryAndRedaction(t *testing.T) {
 	if !r.Results[0].SetCookie {
 		t.Fatal("Set-Cookie presence must be recorded")
 	}
-	if len(r.Warnings) != 2 {
+	if len(r.Warnings) != 2 || r.Summary.Verdict != "failed: 1 of 2 results are in --fail-on" {
 		t.Fatalf("standing warnings missing: %v", r.Warnings)
 	}
 }
@@ -108,7 +133,7 @@ func TestBuildKeepsSourceWarnings(t *testing.T) {
 // A run where every result is skipped-robots verified nothing: it fails
 // even though skipped-robots is not in --fail-on.
 func TestBuildNoneVerifiedFails(t *testing.T) {
-	failOn, _ := ParseFailOn(DefaultFailOn)
+	failOn, _ := ParseFailOn(StrictFailOn)
 	p := verify.Pair{URL: "https://example.com/"}
 	r := &Report{}
 	Build(r, []verify.Outcome{SkippedOutcome(p), SkippedOutcome(p)}, failOn)
@@ -131,7 +156,7 @@ func TestBuildNoneVerifiedFails(t *testing.T) {
 // observed. Exit semantics are unchanged: unknown is not in the default
 // --fail-on, so an all-unknown run still passes.
 func TestBuildVerdictWording(t *testing.T) {
-	failOn, _ := ParseFailOn(DefaultFailOn)
+	failOn, _ := ParseFailOn(StrictFailOn)
 	p := verify.Pair{URL: "https://example.com/"}
 	obs := probe.Observation{Status: 200, Indexability: probe.Indexable}
 	out := func(st cdn.State) verify.Outcome {
@@ -224,5 +249,53 @@ func TestEntryWarmedAndCanonical(t *testing.T) {
 	}
 	if got := entry(cases["single miss"].o).Canonical; got != "https://example.com/a" {
 		t.Errorf("canonical = %q", got)
+	}
+}
+
+// With the default --fail-on a miss, bypass or stale result is a warning:
+// the run passes, the entry and the summary say so, and the verdict never
+// claims a verified cache. Failing states stay failures.
+func TestBuildCacheProblemsAreWarningsByDefault(t *testing.T) {
+	failOn, _ := ParseFailOn(DefaultFailOn)
+	p := verify.Pair{URL: "https://example.com/"}
+	obs := probe.Observation{Status: 200, Indexability: probe.Indexable}
+	out := func(st cdn.State) verify.Outcome {
+		return verify.Outcome{Pair: p, State: st, GotHit: st == cdn.Hit, Last: &obs, First: &obs}
+	}
+	r := &Report{}
+	Build(r, []verify.Outcome{out(cdn.Hit), out(cdn.Miss), out(cdn.Bypass), out(cdn.Stale)}, failOn)
+	s := r.Summary
+	if !s.Passed || s.Failed != 0 || s.Warned != 3 {
+		t.Fatalf("summary = %+v", s)
+	}
+	want := "passed with warnings: 3 of 4 results are not served from cache (stale=1 miss=1 bypass=1); cache not verified for them; deploy freshness not verified"
+	if s.Verdict != want {
+		t.Fatalf("verdict %q, want %q", s.Verdict, want)
+	}
+	for i, wantWarned := range []bool{false, true, true, true} {
+		if r.Results[i].Warned != wantWarned || r.Results[i].Failed {
+			t.Errorf("result %d: warned %v failed %v", i, r.Results[i].Warned, r.Results[i].Failed)
+		}
+	}
+	if !strings.Contains(strings.Join(r.Warnings, "\n"), "a warning, not a failure") {
+		t.Fatalf("warnings = %v", r.Warnings)
+	}
+	// A real failure still fails and is not counted as a warning.
+	r = &Report{}
+	Build(r, []verify.Outcome{out(cdn.Miss), out(cdn.Error)}, failOn)
+	if r.Summary.Passed || r.Summary.Failed != 1 || r.Summary.Warned != 1 {
+		t.Fatalf("summary = %+v", r.Summary)
+	}
+	// Strict mode with only failing states and hits: the 1.1 output is
+	// unchanged (no warned field, same verdict, same warnings).
+	strict, _ := ParseFailOn(StrictFailOn)
+	r = &Report{}
+	Build(r, []verify.Outcome{out(cdn.Miss), out(cdn.Hit)}, strict)
+	if r.Summary.Warned != 0 || r.Results[0].Warned || len(r.Warnings) != 2 || r.Summary.Verdict != "failed: 1 of 2 results are in --fail-on" {
+		t.Fatalf("strict: summary %+v warnings %v", r.Summary, r.Warnings)
+	}
+	b, _ := json.Marshal(r)
+	if strings.Contains(string(b), `"warned"`) {
+		t.Fatalf("strict JSON must not carry warned: %s", b)
 	}
 }

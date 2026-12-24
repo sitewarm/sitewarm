@@ -30,7 +30,7 @@
 ```
 curl -fsSL https://raw.githubusercontent.com/sitewarm/sitewarm/master/scripts/install.sh | sh
 sitewarm scan --from-sitemap https://example.com/sitemap.xml
-echo $?   # 0: every URL passed; 1: some result is in --fail-on
+echo $?   # 0: no result is in --fail-on (cache misses are warnings); 1: some result is in --fail-on
 ```
 
 The first line installs into `~/.local/bin` (add it to your `PATH` if it is not
@@ -195,7 +195,7 @@ run, including reading a sitemap and `robots.txt`, stops at
 | `--retry-interval` | 10s | wait between attempts |
 | `--max-wait` | 5m | retry window per URL (`0` = one request) |
 | `--run-timeout` | 15m | cap for the whole run |
-| `--fail-on` | `miss,client-error,error,incomplete,noindex,redirect-error` | states that fail the run |
+| `--fail-on` | `error,incomplete,noindex` | states that fail the run (see [Failing the run](#failing-the-run)) |
 | `--accept-language` | `en-US,en;q=0.9` | for both profiles |
 | `--cookie-hosts` | | hosts that may receive cookies |
 | `--method` | `get` | `get`, or `head` for a diagnostic run (see [HEAD mode and diagnostic headers](#head-mode-and-diagnostic-headers)) |
@@ -284,10 +284,37 @@ names).
 | `unknown` | the CDN does not expose a cache status |
 | `skipped-robots` | a sitemap URL not requested because of `robots.txt` |
 
+### Failing the run
+
+> **Behavior change in 1.2.** Before 1.2 the default `--fail-on` was
+> `miss,client-error,error,incomplete,noindex,redirect-error`. The default now
+> fails the run only for real breakage: `error` (a 5xx, timeout or network
+> error), `noindex`, and `incomplete` (the run did not finish, so nothing was
+> verified). A cache problem (`miss`, `bypass`, `stale`) no longer turns the
+> run red: it is a **warning**. To restore the old behavior:
+>
+> ```
+> sitewarm scan --from-sitemap https://example.com/sitemap.xml \
+>   --fail-on miss,client-error,error,incomplete,noindex,redirect-error
+> ```
+>
+> From Go, set `Options.FailOn = sitewarm.StrictFailOn`. Any `--fail-on` you
+> pass is honored exactly: the exit code, `failed` and `settings.fail_on` are
+> the same as before for the same value.
+
+A cache problem that is not in `--fail-on` is reported as a warning: the
+exit code stays `0`, the row is marked `!`, a `note:` line counts them, and the
+JSON report has `warned: true` on each such result and `summary.warned` (both
+left out when zero). The verdict then reads `passed with warnings: N of M
+results are not served from cache (...); cache not verified for them`, never
+`cache verified`. Put `miss` (or `bypass`, `stale`) in `--fail-on` to fail on
+them. `client-error` (404, 410...) and `redirect-error` no longer fail by
+default; add them to `--fail-on` if a broken page should turn the run red.
+
 ### Failing on `noindex`
 
 `noindex` is not a cache state but a `--fail-on` token, and it is in the
-default. A result fails with it when the final response of a successful
+default (before and after 1.2). A result fails with it when the final response of a successful
 request says the page should not be indexed: an `X-Robots-Tag` header, or a
 `robots` or `googlebot` meta tag in the first 256 KB of an HTML page, with
 `noindex`. A body that cannot be decoded (`indexability-error`) also fails with
@@ -379,7 +406,7 @@ a file. Top-level fields:
 | `started_at`, `finished_at`, `duration_ms` | timing of the run |
 | `stopped` | present when the run ended early: `run-timeout`, `SIGINT`, `SIGTERM` or `canceled` |
 | `settings` | the options used: `source`, `top`, `profiles`, `concurrency`, `rps`, `retry_interval`, `max_wait`, `run_timeout`, `fail_on`, `ignore_robots` when set, and, when used, `method` (`GET` or `HEAD`), `request_headers` (names only) and `response_headers` (names) |
-| `summary` | `total`, `by_state` (count per state), `hit_ratio`, `failed`, `passed`, `verdict` |
+| `summary` | `total`, `by_state` (count per state), `hit_ratio`, `failed`, `warned` (when not zero), `passed`, `verdict` |
 | `warnings` | standing limitations plus any warning from reading the sitemap |
 | `results` | one entry per URL and profile |
 
@@ -392,6 +419,7 @@ Each entry in `results`:
 | `final_url`, `redirects` | where it ended up, and the hops (`url`, `status`) |
 | `initial_state`, `state` | state of the first request and of the last one |
 | `failed` | the result is in `--fail-on` |
+| `warned` | a cache problem (`miss`, `bypass`, `stale`) that did not fail the run because its state is not in `--fail-on`; left out when false |
 | `attempts`, `http_status` | requests made, status of the last one |
 | `cdn`, `cache_status_raw`, `pop`, `other_cdns` | CDN that decided, its raw cache header value, the PoP when exposed, other CDNs seen |
 | `ttfb_first_ms`, `ttfb_final_ms`, `time_to_hit_ms` | milliseconds, `null` when not measured |

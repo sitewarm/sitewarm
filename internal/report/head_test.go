@@ -36,7 +36,7 @@ func TestEntryMethodAndWarmed(t *testing.T) {
 }
 
 func TestBuildVerdictByMethod(t *testing.T) {
-	failOn, _ := ParseFailOn(DefaultFailOn)
+	failOn, _ := ParseFailOn(StrictFailOn)
 	for _, tc := range []struct {
 		name     string
 		method   string
@@ -70,7 +70,7 @@ func TestBuildVerdictByMethod(t *testing.T) {
 }
 
 func TestBuildRecordsOnlyRequestedResponseHeaders(t *testing.T) {
-	failOn, _ := ParseFailOn(DefaultFailOn)
+	failOn, _ := ParseFailOn(StrictFailOn)
 	r := &Report{Settings: Settings{Method: "GET", ResponseHeaders: []string{"X-Cache-Debug", "X-Missing"}}}
 	Build(r, []verify.Outcome{hitOutcome("GET")}, failOn)
 	got := r.Results[0].ResponseHeaders
@@ -85,7 +85,7 @@ func TestBuildRecordsOnlyRequestedResponseHeaders(t *testing.T) {
 }
 
 func TestWriteCSVMethodColumnOnlyForHead(t *testing.T) {
-	failOn, _ := ParseFailOn(DefaultFailOn)
+	failOn, _ := ParseFailOn(StrictFailOn)
 	for method, wantHeader := range map[string]string{
 		"GET":  "url,status,state",
 		"HEAD": "url,status,state,method",
@@ -110,7 +110,7 @@ func TestWriteCSVMethodColumnOnlyForHead(t *testing.T) {
 }
 
 func TestWriteTableHeadLabel(t *testing.T) {
-	failOn, _ := ParseFailOn(DefaultFailOn)
+	failOn, _ := ParseFailOn(StrictFailOn)
 	for method, want := range map[string]bool{"GET": false, "HEAD": true} {
 		r := &Report{Settings: Settings{Method: method}}
 		Build(r, []verify.Outcome{hitOutcome(method)}, failOn)

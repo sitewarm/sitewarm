@@ -112,12 +112,41 @@ func TestScanFailsOnMissAfterMaxWait(t *testing.T) {
 	defer srv.Close()
 	o := fastOptions(writeCSV(t, srv.URL+"/"))
 	o.MaxWait = 100 * time.Millisecond
+	o.FailOn = sitewarm.StrictFailOn // explicit strict value: unchanged behavior
 	res, err := sitewarm.Scan(context.Background(), o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Summary.Passed || res.Summary.ByState[sitewarm.Miss] != 2 {
+	if res.Summary.Passed || res.Summary.ByState[sitewarm.Miss] != 2 || res.Summary.Warned != 0 {
 		t.Fatalf("summary = %+v", res.Summary)
+	}
+}
+
+// By default a miss is a warning: the run passes, but the report says so and
+// does not claim the cache was verified.
+func TestScanMissIsWarningByDefault(t *testing.T) {
+	srv := cdnServer(t, 1<<30, cdns["cloudflare"])
+	defer srv.Close()
+	o := fastOptions(writeCSV(t, srv.URL+"/"))
+	o.MaxWait = 100 * time.Millisecond
+	res, err := sitewarm.Scan(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := res.Summary
+	if !s.Passed || s.Failed != 0 || s.Warned != 2 || s.ByState[sitewarm.Miss] != 2 {
+		t.Fatalf("summary = %+v", s)
+	}
+	if !strings.HasPrefix(s.Verdict, "passed with warnings") || strings.Contains(s.Verdict, "cache verified") {
+		t.Fatalf("verdict %q", s.Verdict)
+	}
+	for _, e := range res.Results {
+		if e.Failed || !e.Warned {
+			t.Errorf("%s: failed %v warned %v", e.URL, e.Failed, e.Warned)
+		}
+	}
+	if got := res.Settings.FailOn; strings.Join(got, ",") != "error,incomplete,noindex" {
+		t.Fatalf("fail_on = %v", got)
 	}
 }
 
@@ -145,6 +174,7 @@ func TestScanStatusMapping(t *testing.T) {
 
 	o := fastOptions(writeCSV(t, srv.URL+"/gone", srv.URL+"/account", srv.URL+"/hidden", srv.URL+"/old"))
 	o.Profiles = []string{"desktop"}
+	o.FailOn = sitewarm.StrictFailOn
 	res, err := sitewarm.Scan(context.Background(), o)
 	if err != nil {
 		t.Fatal(err)
