@@ -5,18 +5,18 @@ All notable changes to sitewarm are listed here. The format follows
 [Semantic Versioning](https://semver.org/). The Go packages under `pkg/` are
 the public API.
 
-## [Unreleased]
+## [1.1.0] - Unreleased
 
 ### Changed
 
-- **Behavior change: the default `--fail-on` is now `error,incomplete,noindex`**
+- **Behavior change: the default `--fail-on` is now `client-error,error,incomplete,noindex`**
   (Go: `DefaultFailOn`). It was
   `miss,client-error,error,incomplete,noindex,redirect-error`. A run now turns
-  red only for real breakage: a 5xx, timeout or network error (`error`), a
-  `noindex` page, or a run that did not finish (`incomplete`). A cache problem
+  red only for real breakage: a 5xx, timeout or network error (`error`), a 4xx
+  (`client-error`), a `noindex` page, or a run that did not finish (`incomplete`). A cache problem
   (`miss`, `bypass`, `stale`) is a warning and no longer changes the exit code,
-  and `client-error` and `redirect-error` no longer fail by default. CI that
-  relied on the old default to fail on a cache miss or a 404 now passes. To
+  and `redirect-error` no longer fails by default. CI that
+  relied on the old default to fail on a cache miss or a redirect error now passes. To
   restore the old behavior pass
   `--fail-on miss,client-error,error,incomplete,noindex,redirect-error`, or in
   Go set `Options.FailOn = sitewarm.StrictFailOn` (new constant, the old

@@ -145,7 +145,7 @@ func TestScanMissIsWarningByDefault(t *testing.T) {
 			t.Errorf("%s: failed %v warned %v", e.URL, e.Failed, e.Warned)
 		}
 	}
-	if got := res.Settings.FailOn; strings.Join(got, ",") != "error,incomplete,noindex" {
+	if got := res.Settings.FailOn; strings.Join(got, ",") != "client-error,error,incomplete,noindex" {
 		t.Fatalf("fail_on = %v", got)
 	}
 }

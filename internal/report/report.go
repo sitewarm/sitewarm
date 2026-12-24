@@ -24,10 +24,10 @@ const (
 )
 
 // DefaultFailOn is the documented --fail-on default: only real breakage turns
-// a run red, a 5xx or unreachable page (error), a page that is noindex, or a run
-// that did not finish (incomplete).
+// a run red, a 5xx or unreachable page (error), a page that is noindex or answers 4xx
+// (client-error), or a run that did not finish (incomplete).
 // Cache problems (miss, bypass, stale) are reported as warnings.
-const DefaultFailOn = "error,incomplete,noindex"
+const DefaultFailOn = "error,incomplete,noindex,client-error"
 
 // StrictFailOn is the --fail-on default of sitewarm 1.1 and earlier. Pass it
 // to --fail-on to restore that behavior.

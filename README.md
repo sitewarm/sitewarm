@@ -195,7 +195,7 @@ run, including reading a sitemap and `robots.txt`, stops at
 | `--retry-interval` | 10s | wait between attempts |
 | `--max-wait` | 5m | retry window per URL (`0` = one request) |
 | `--run-timeout` | 15m | cap for the whole run |
-| `--fail-on` | `error,incomplete,noindex` | states that fail the run (see [Failing the run](#failing-the-run)) |
+| `--fail-on` | `client-error,error,incomplete,noindex` | states that fail the run (see [Failing the run](#failing-the-run)) |
 | `--accept-language` | `en-US,en;q=0.9` | for both profiles |
 | `--cookie-hosts` | | hosts that may receive cookies |
 | `--method` | `get` | `get`, or `head` for a diagnostic run (see [HEAD mode and diagnostic headers](#head-mode-and-diagnostic-headers)) |
@@ -286,10 +286,10 @@ names).
 
 ### Failing the run
 
-> **Behavior change in 1.2.** Before 1.2 the default `--fail-on` was
+> **Behavior change in 1.1.** Before 1.2 the default `--fail-on` was
 > `miss,client-error,error,incomplete,noindex,redirect-error`. The default now
 > fails the run only for real breakage: `error` (a 5xx, timeout or network
-> error), `noindex`, and `incomplete` (the run did not finish, so nothing was
+> error), `client-error` (a 404, 410...), `noindex`, and `incomplete` (the run did not finish, so nothing was
 > verified). A cache problem (`miss`, `bypass`, `stale`) no longer turns the
 > run red: it is a **warning**. To restore the old behavior:
 >
@@ -308,8 +308,8 @@ JSON report has `warned: true` on each such result and `summary.warned` (both
 left out when zero). The verdict then reads `passed with warnings: N of M
 results are not served from cache (...); cache not verified for them`, never
 `cache verified`. Put `miss` (or `bypass`, `stale`) in `--fail-on` to fail on
-them. `client-error` (404, 410...) and `redirect-error` no longer fail by
-default; add them to `--fail-on` if a broken page should turn the run red.
+them. `redirect-error` (a loop, more than 5 hops or a hop to another host) no longer
+fails by default; add it to `--fail-on` if you want it red.
 
 ### Failing on `noindex`
 

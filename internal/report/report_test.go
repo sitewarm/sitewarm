@@ -16,7 +16,7 @@ func TestDefaultFailOnIsRealBreakageOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"error", "incomplete", "noindex"}; !reflect.DeepEqual(f.List(), want) {
+	if want := []string{"client-error", "error", "incomplete", "noindex"}; !reflect.DeepEqual(f.List(), want) {
 		t.Fatalf("default --fail-on = %v, want %v", f.List(), want)
 	}
 	for _, st := range []cdn.State{cdn.Miss, cdn.Bypass, cdn.Stale} {
@@ -24,10 +24,13 @@ func TestDefaultFailOnIsRealBreakageOnly(t *testing.T) {
 			t.Errorf("%s must not fail by default", st)
 		}
 	}
-	for _, st := range []cdn.State{cdn.Error, cdn.Incomplete} {
+	for _, st := range []cdn.State{cdn.Error, cdn.Incomplete, cdn.ClientError} {
 		if !f.Fails(st, "") {
 			t.Errorf("%s must fail by default", st)
 		}
+	}
+	if f.Fails(cdn.RedirectError, "") {
+		t.Error("redirect-error must not fail by default")
 	}
 	if !f.Fails(cdn.Hit, probe.NoIndex) {
 		t.Error("noindex must fail by default")
