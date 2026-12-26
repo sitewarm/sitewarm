@@ -5,7 +5,56 @@ All notable changes to sitewarm are listed here. The format follows
 [Semantic Versioning](https://semver.org/). The Go packages under `pkg/` are
 the public API.
 
-## [Unreleased]
+## [1.1.0] - Unreleased
+
+### Changed
+
+- **Behavior change: the default `--fail-on` is now `client-error,error,incomplete,noindex`**
+  (Go: `DefaultFailOn`). It was
+  `miss,client-error,error,incomplete,noindex,redirect-error`. A run now turns
+  red only for real breakage: a 5xx, timeout or network error (`error`), a 4xx
+  (`client-error`), a `noindex` page, or a run that did not finish (`incomplete`). A cache problem
+  (`miss`, `bypass`, `stale`) is a warning and no longer changes the exit code,
+  and `redirect-error` no longer fails by default. CI that
+  relied on the old default to fail on a cache miss or a redirect error now passes. To
+  restore the old behavior pass
+  `--fail-on miss,client-error,error,incomplete,noindex,redirect-error`, or in
+  Go set `Options.FailOn = sitewarm.StrictFailOn` (new constant, the old
+  default). An explicit `--fail-on` is honored exactly as before: same exit
+  code, `failed` flags and `settings.fail_on`.
+
+### Added
+
+- Cache problems that do not fail the run are reported as warnings: the table
+  marks the row `!`, a `note:` line counts them, and the JSON report has the
+  optional `warned` on each such result and `warned` in `summary` (both left
+  out when zero; existing fields and the schema are unchanged). The verdict of
+  such a run reads `passed with warnings: ... cache not verified for them`
+  instead of `cache verified`. This also applies to any `--fail-on` value that
+  leaves `miss`, `bypass` or `stale` out. In Go, `Entry` has `Warned` and
+  `Summary` has `Warned`.
+- `--method head` (Go: `Options.Method`) probes with HEAD instead of GET. It is
+  labelled as a diagnostic everywhere (table, stderr, `warnings`, `verdict`):
+  HEAD does not warm caches, so `warmed` is always `false` and a pass never says
+  the cache was verified. A server that answers HEAD with `405` or `501` is
+  reported per URL as `client-error`, without retries and without falling back
+  to GET.
+- `--header 'Name: value'` (repeatable; Go: `Options.Headers`) sends extra
+  request headers, limited to an allowlist of cache debug headers
+  (`Fastly-Debug`, `X-Cache-Debug`, Akamai debug `Pragma` tokens) so a warming
+  request cannot poison a cache. Everything else is refused, and hop-by-hop,
+  credential, `User-Agent`, client-address and crawler-impersonating headers
+  are refused again by a second layer. Count and size are capped. Only header
+  names are reported, never values.
+- `--response-header Name` (repeatable; Go: `Options.ResponseHeaders`) records
+  the named response headers per result in the new optional `response_headers`
+  field, each value cut to 256 bytes.
+- The JSON report has optional `method` in `settings` and in each result, and
+  optional `request_headers` and `response_headers` in `settings`. They are
+  additive: existing fields are unchanged, and the report carries no schema
+  version, so none changes. In Go, `Result` entries have `Method` and
+  `ResponseHeaders`, and `Result.Settings` has `Method`, `RequestHeaders` and
+  `ResponseHeaders`.
 
 ## [1.1.0] - YYYY-MM-DD
 

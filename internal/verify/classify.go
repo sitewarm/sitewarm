@@ -3,6 +3,7 @@
 package verify
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -27,6 +28,11 @@ func Classify(obs probe.Observation) Verdict {
 	}
 	res := cdn.Classify(obs.Header)
 	switch {
+	case obs.Method == probe.MethodHead && (obs.Status == http.StatusMethodNotAllowed || obs.Status == http.StatusNotImplemented):
+		// The server does not take HEAD. It is reported for this URL and not
+		// retried; there is no silent fallback to GET.
+		return Verdict{State: cdn.ClientError, CDN: res,
+			Detail: fmt.Sprintf("HEAD not supported by the server (%d %s); no fallback to GET, use --method get", obs.Status, http.StatusText(obs.Status))}
 	case obs.Status == http.StatusForbidden || strings.EqualFold(obs.Header.Get("Cf-Mitigated"), "challenge"):
 		return Verdict{State: cdn.Challenged, CDN: res, Detail: http.StatusText(obs.Status)}
 	case obs.Status >= 500:

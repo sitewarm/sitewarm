@@ -23,8 +23,19 @@ const (
 	Inconclusive = string(probe.IndexabilityInconclusive)
 )
 
-// DefaultFailOn is the documented --fail-on default.
-const DefaultFailOn = "miss,client-error,error,incomplete,noindex,redirect-error"
+// DefaultFailOn is the documented --fail-on default: only real breakage turns
+// a run red, a 5xx or unreachable page (error), a page that is noindex or answers 4xx
+// (client-error), or a run that did not finish (incomplete).
+// Cache problems (miss, bypass, stale) are reported as warnings.
+const DefaultFailOn = "error,incomplete,noindex,client-error"
+
+// StrictFailOn is the --fail-on default of sitewarm 1.1 and earlier. Pass it
+// to --fail-on to restore that behavior.
+const StrictFailOn = "miss,client-error,error,incomplete,noindex,redirect-error"
+
+// warnStates are the cache problems reported as warnings when they do not
+// fail the run. They never change the exit code.
+var warnStates = map[cdn.State]bool{cdn.Miss: true, cdn.Bypass: true, cdn.Stale: true}
 
 // FailOn is the set of states (plus noindex tokens) that fail a run.
 type FailOn map[string]bool
@@ -93,12 +104,15 @@ type Entry struct {
 	Profile string `json:"profile"`
 	// LastMod is the <lastmod> of the URL in the sitemap, as written. It is
 	// informational: it never affects a state or the verdict.
-	LastMod      string          `json:"lastmod,omitempty"`
-	FinalURL     string          `json:"final_url,omitempty"`
-	Redirects    []probe.Hop     `json:"redirects,omitempty"`
-	InitialState cdn.State       `json:"initial_state,omitempty"`
-	State        cdn.State       `json:"state"`
-	Failed       bool            `json:"failed"`
+	LastMod      string      `json:"lastmod,omitempty"`
+	FinalURL     string      `json:"final_url,omitempty"`
+	Redirects    []probe.Hop `json:"redirects,omitempty"`
+	InitialState cdn.State   `json:"initial_state,omitempty"`
+	State        cdn.State   `json:"state"`
+	Failed       bool        `json:"failed"`
+	// Warned is true for a cache problem (miss, bypass, stale) that did not
+	// fail the run because its state is not in --fail-on.
+	Warned       bool            `json:"warned,omitempty"`
 	Attempts     int             `json:"attempts"`
 	HTTPStatus   int             `json:"http_status,omitempty"`
 	CDN          string          `json:"cdn,omitempty"`
@@ -125,9 +139,15 @@ type Entry struct {
 	// Warmed is true when the reported measurement came after the URL had
 	// already been requested once in this run, or the first response was
 	// already a HIT. It is false for a single request that was not a HIT.
-	Warmed   bool     `json:"warmed"`
-	Detail   string   `json:"detail,omitempty"`
-	Warnings []string `json:"warnings,omitempty"`
+	Warmed bool `json:"warmed"`
+	// Method is the request method of the reported measurement: GET or HEAD.
+	// It is left out for a URL that was never requested.
+	Method string `json:"method,omitempty"`
+	// ResponseHeaders holds the values of the response headers the run was
+	// asked to record (--response-header), when present, cut to 256 bytes.
+	ResponseHeaders map[string]string `json:"response_headers,omitempty"`
+	Detail          string            `json:"detail,omitempty"`
+	Warnings        []string          `json:"warnings,omitempty"`
 }
 
 // Summary aggregates the entries.
@@ -136,8 +156,11 @@ type Summary struct {
 	ByState  map[cdn.State]int `json:"by_state"`
 	HitRatio float64           `json:"hit_ratio"`
 	Failed   int               `json:"failed"`
-	Passed   bool              `json:"passed"`
-	Verdict  string            `json:"verdict"`
+	// Warned counts the results with a cache problem (miss, bypass, stale)
+	// that is not in --fail-on. It is left out when zero.
+	Warned  int    `json:"warned,omitempty"`
+	Passed  bool   `json:"passed"`
+	Verdict string `json:"verdict"`
 }
 
 // Settings echoes the options the run used.
@@ -153,7 +176,18 @@ type Settings struct {
 	FailOn        []string `json:"fail_on"`
 	// IgnoreRobots is set when --from-sitemap ran without robots.txt.
 	IgnoreRobots bool `json:"ignore_robots,omitempty"`
+	// Method is the request method of the run: GET or HEAD. A HEAD run is a
+	// diagnostic: it does not warm caches.
+	Method string `json:"method,omitempty"`
+	// RequestHeaders lists the names, never the values, of the extra request
+	// headers the run sent.
+	RequestHeaders []string `json:"request_headers,omitempty"`
+	// ResponseHeaders lists the response headers recorded per result.
+	ResponseHeaders []string `json:"response_headers,omitempty"`
 }
+
+// DiagnosticHead is printed on every HEAD run.
+const DiagnosticHead = "diagnostic: HEAD requests do not warm caches"
 
 // Report is the scan result.
 type Report struct {
@@ -184,16 +218,29 @@ func Build(r *Report, outcomes []verify.Outcome, failOn FailOn) {
 	r.Tool = "sitewarm"
 	r.Settings.FailOn = failOn.List()
 	r.DurationMS = r.FinishedAt.Sub(r.StartedAt).Milliseconds()
-	r.Warnings = append([]string{WarnSinglePoP, WarnVariants}, r.Warnings...)
+	head := r.Settings.Method == probe.MethodHead
+	standing := []string{WarnSinglePoP, WarnVariants}
+	if head {
+		standing = append([]string{DiagnosticHead}, standing...)
+	}
+	r.Warnings = append(standing, r.Warnings...)
 	s := Summary{ByState: map[cdn.State]int{}}
+	warnCounts := map[cdn.State]int{}
 	r.Results = make([]Entry, 0, len(outcomes))
 	for _, o := range outcomes {
 		e := entry(o)
+		if o.Last != nil {
+			e.ResponseHeaders = probe.CaptureHeaders(o.Last.Header, r.Settings.ResponseHeaders)
+		}
 		e.Failed = failOn.Fails(e.State, e.Indexability)
 		s.Total++
 		s.ByState[e.State]++
 		if e.Failed {
 			s.Failed++
+		} else if warnStates[e.State] {
+			e.Warned = true
+			s.Warned++
+			warnCounts[e.State]++
 		}
 		r.Results = append(r.Results, e)
 	}
@@ -206,6 +253,22 @@ func Build(r *Report, outcomes []verify.Outcome, failOn FailOn) {
 	noneVerified := s.ByState[cdn.SkippedRobots] == s.Total
 	s.Passed = s.Failed == 0 && !noneVerified
 	s.Verdict = verdict(s, noneVerified)
+	if s.Warned > 0 {
+		var parts []string
+		for _, st := range cdn.States {
+			if n := warnCounts[st]; n > 0 {
+				parts = append(parts, fmt.Sprintf("%s=%d", st, n))
+			}
+		}
+		detail := strings.Join(parts, " ")
+		r.Warnings = append(r.Warnings, fmt.Sprintf("%d results are not served from cache (%s): a warning, not a failure, because those states are not in --fail-on; add them to --fail-on (or use %q) to fail on them", s.Warned, detail, StrictFailOn))
+		if s.Passed {
+			s.Verdict = fmt.Sprintf("passed with warnings: %d of %d results are not served from cache (%s); cache not verified for them; deploy freshness not verified", s.Warned, s.Total, detail)
+		}
+	}
+	if head {
+		s.Verdict = headVerdict(s.Verdict)
+	}
 	r.Summary = s
 }
 
@@ -228,6 +291,16 @@ func verdict(s Summary, noneVerified bool) string {
 	default:
 		return verdictPass
 	}
+}
+
+// headVerdict relabels the verdict of a HEAD run: the cache states are what
+// the CDN reported for HEAD, which does not warm it, so a pass never says the
+// cache was verified.
+func headVerdict(v string) string {
+	if v == verdictPass {
+		return DiagnosticHead + "; cache states are as reported for HEAD, not a warm verification; deploy freshness not verified"
+	}
+	return DiagnosticHead + "; " + v
 }
 
 // SkippedOutcome is the outcome of a pair that robots.txt kept from being
@@ -263,6 +336,12 @@ func entry(o verify.Outcome) Entry {
 	last := o.Last
 	if last == nil {
 		return e
+	}
+	e.Method = last.Method
+	if last.Method == probe.MethodHead {
+		// HEAD never warms a cache: a hit seen with HEAD does not mean the
+		// URL was warmed.
+		e.Warmed = false
 	}
 	if last.HasTTFB {
 		e.TTFBFinalMS = ms(last.TTFB)
@@ -343,16 +422,28 @@ func WriteJSON(w io.Writer, r *Report) error {
 }
 
 // WriteCSV writes one row per result with the columns url,status,state.
-// status is the HTTP status code, empty when there was no response.
+// status is the HTTP status code, empty when there was no response. A HEAD
+// run adds a fourth column, method, whose value is HEAD on every row, so the
+// diagnostic nature of the run travels with the data; GET runs keep the three
+// columns.
 func WriteCSV(w io.Writer, r *Report) error {
 	cw := csv.NewWriter(w)
-	cw.Write([]string{"url", "status", "state"})
+	head := r.Settings.Method == probe.MethodHead
+	header := []string{"url", "status", "state"}
+	if head {
+		header = append(header, "method")
+	}
+	cw.Write(header)
 	for _, e := range r.Results {
 		status := ""
 		if e.HTTPStatus != 0 {
 			status = strconv.Itoa(e.HTTPStatus)
 		}
-		cw.Write([]string{e.URL, status, string(e.State)})
+		row := []string{e.URL, status, string(e.State)}
+		if head {
+			row = append(row, probe.MethodHead)
+		}
+		cw.Write(row)
 	}
 	cw.Flush()
 	return cw.Error()
@@ -368,6 +459,10 @@ var attention = map[cdn.State]bool{
 // WriteTable writes a human-readable summary. Failed rows are marked ✗ and
 // highlighted states !.
 func WriteTable(w io.Writer, r *Report) error {
+	if r.Settings.Method == probe.MethodHead {
+		fmt.Fprintln(w, DiagnosticHead)
+		fmt.Fprintln(w)
+	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "STATE\tPROFILE\tURL\tCDN\tPOP\tTTFB 1st→last\tTO HIT\tINDEX\t")
 	for _, e := range r.Results {
@@ -375,7 +470,7 @@ func WriteTable(w io.Writer, r *Report) error {
 		switch {
 		case e.Failed:
 			mark = " ✗"
-		case attention[e.State]:
+		case e.Warned, attention[e.State]:
 			mark = " !"
 		}
 		fmt.Fprintf(tw, "%s%s\t%s\t%s\t%s\t%s\t%s→%s\t%s\t%s\t\n",
@@ -400,7 +495,7 @@ func WriteTable(w io.Writer, r *Report) error {
 		}
 	}
 	if len(notable) > 0 {
-		fmt.Fprintf(w, "attention (not failing unless in --fail-on): %s\n", strings.Join(notable, " "))
+		fmt.Fprintf(w, "attention (warnings, not failing unless in --fail-on): %s\n", strings.Join(notable, " "))
 	}
 	var stale []string
 	for _, e := range r.Results {

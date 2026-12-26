@@ -30,7 +30,7 @@
 ```
 curl -fsSL https://raw.githubusercontent.com/sitewarm/sitewarm/master/scripts/install.sh | sh
 sitewarm scan --from-sitemap https://example.com/sitemap.xml
-echo $?   # 0: every URL passed; 1: some result is in --fail-on
+echo $?   # 0: no result is in --fail-on (cache misses are warnings); 1: some result is in --fail-on
 ```
 
 The first line installs into `~/.local/bin` (add it to your `PATH` if it is not
@@ -56,8 +56,30 @@ trigger, the CSV format and the inputs.
 
 ## Install
 
-On Linux or macOS, one line installs the latest stable release into
-`~/.local/bin` after checking its SHA-256:
+On macOS, install with Homebrew:
+
+```
+brew install sitewarm/tap/sitewarm
+```
+
+Homebrew marks cask downloads as quarantined, and this project's cask removes
+that mark from the `sitewarm` binary only. The binary is not signed or
+notarized yet, so installing it means trusting the GitHub release and the tap.
+Upgrade with `brew upgrade sitewarm`.
+
+With Go 1.26 or newer you can install from source instead:
+
+```
+go install github.com/sitewarm/sitewarm/cmd/sitewarm@latest
+```
+
+A binary built this way reports the module version it was built from (since
+1.0.2: `sitewarm --version` prints `1.0.2` after `@v1.0.2`), and the release
+archives report the release version. A build that carries no module version,
+such as one from an unreleased checkout, reports `dev`.
+
+Or use a prebuilt binary. On Linux or macOS, one line installs the latest
+stable release into `~/.local/bin` after checking its SHA-256:
 
 ```
 curl -fsSL https://raw.githubusercontent.com/sitewarm/sitewarm/master/scripts/install.sh | sh
@@ -88,16 +110,25 @@ with `<os>` one of `linux`, `darwin`, `windows` and `<arch>` one of `amd64`,
 the line for that file in `checksums.txt`. Each archive also holds `LICENSE`
 and this README.
 
-With Go 1.26 or newer you can install from source instead:
+#### macOS says the file "cannot be opened"
+
+The release binaries are not signed or notarized yet. A file you download with
+a browser gets a quarantine mark, and macOS may refuse to open it, with a
+message that it "cannot be opened" or that the developer cannot be verified.
+Homebrew, `go install` and the `curl` install line above do not hit this. For a
+manual download, first check the file against `checksums.txt` from the same
+release. Removing the mark turns off the macOS check for that file, so do it
+only for a file you have verified:
 
 ```
-go install github.com/sitewarm/sitewarm/cmd/sitewarm@latest
+shasum -a 256 sitewarm_1.0.2_darwin_arm64.tar.gz   # compare with checksums.txt
 ```
 
-A binary built this way reports the module version it was built from (since
-1.0.2: `sitewarm --version` prints `1.0.2` after `@v1.0.2`), and the release
-archives report the release version. A build that carries no module version,
-such as one from an unreleased checkout, reports `dev`.
+Then unpack it, remove the mark and run it again:
+
+```
+xattr -d com.apple.quarantine ./sitewarm
+```
 
 ### Build from source
 
@@ -164,9 +195,12 @@ run, including reading a sitemap and `robots.txt`, stops at
 | `--retry-interval` | 10s | wait between attempts |
 | `--max-wait` | 5m | retry window per URL (`0` = one request) |
 | `--run-timeout` | 15m | cap for the whole run |
-| `--fail-on` | `miss,client-error,error,incomplete,noindex,redirect-error` | states that fail the run |
+| `--fail-on` | `client-error,error,incomplete,noindex` | states that fail the run (see [Failing the run](#failing-the-run)) |
 | `--accept-language` | `en-US,en;q=0.9` | for both profiles |
 | `--cookie-hosts` | | hosts that may receive cookies |
+| `--method` | `get` | `get`, or `head` for a diagnostic run (see [HEAD mode and diagnostic headers](#head-mode-and-diagnostic-headers)) |
+| `--header` | | extra request header `'Name: value'`, repeatable, at most 10 |
+| `--response-header` | | response header name to record per URL, repeatable or comma-separated, at most 10 |
 | `--format` | `table` | stdout format: `table`, `json` or `csv` |
 | `--report` | | also write the JSON report to a file |
 
@@ -177,7 +211,61 @@ written when the arguments are invalid.
 
 `--format csv` writes the columns `url,status,state`, one row per URL and
 profile, so each URL appears once per profile. `status` is the HTTP status
-code, empty when there was no response.
+code, empty when there was no response. A `--method head` run adds a fourth
+column, `method`, with `HEAD` on every row; `get` runs keep three columns.
+
+### HEAD mode and diagnostic headers
+
+`--method head` probes with HEAD instead of GET. It is a diagnostic: a HEAD
+request does not warm a cache, so a run that uses it never claims to have
+warmed anything. The table starts with `diagnostic: HEAD requests do not warm
+caches`, the same warning goes to stderr, the same sentence is the first entry
+of `warnings` in the report, the `verdict` starts with it and a pass never says
+the cache was verified, `settings.method` and each result's `method` are
+`HEAD`, and `warmed` is always `false`. A `hit` is only what the CDN reported
+for the HEAD request. Since HEAD does not turn a `miss` into a `hit`, use
+`--max-wait 0` to avoid retrying misses.
+
+A server that answers HEAD with `405` or `501` is reported for that URL as
+`client-error` with the detail `HEAD not supported by the server`, once and
+without retries. sitewarm does not fall back to GET: rerun with
+`--method get`. With HEAD there is no body, so indexability is only judged from
+`X-Robots-Tag`; `meta robots` and `canonical` are not read.
+
+`--header 'Name: value'` (repeatable) sends extra request headers, for example
+a cache debug header a CDN understands. Only an allowlist of diagnostic headers
+can be sent, because every request may also warm the cache and a header that
+changes the cached representation could poison it: `Fastly-Debug`,
+`X-Cache-Debug`, and `Pragma` limited to Akamai debug tokens such as
+`akamai-x-get-request-id` (added to the tokens sitewarm already sends). Anything
+else is refused at startup, before any request, including `Range`, `Accept*`,
+`Cache-Control`, `If-*`, `X-Forwarded-Host`, `X-Forwarded-Proto`,
+`X-Original-URL`, `X-Rewrite-URL` and `X-HTTP-Method-Override`. A second layer
+refuses, even if the allowlist grows, hop-by-hop headers (`Host`,
+`Content-Length`, `Connection`, `Transfer-Encoding`, `Trailer`, ...), `Cookie`,
+`Authorization`, `Proxy-*`, `Sec-*`, `User-Agent` (the honest User-Agent is
+fixed), `From`, `Via` and client-address headers (`X-Forwarded-For`,
+`Forwarded`, `X-Real-IP`, `X-Client-IP`, `True-Client-IP`, `CF-Connecting-IP`
+and similar). A value that names a search engine or other crawler is refused
+too. The list is `allowedRequestHeaders` in `internal/probe/reqheaders.go`. At
+most 10 headers, names up to 64 bytes and values up to 512 bytes. Error
+messages name the header but never print a value, and the report records header
+names only (`settings.request_headers`), never values.
+
+`--response-header Name` (repeatable, or comma-separated) records, for each
+result, the values of the named response headers that were present, in the
+`response_headers` field, so cache-status style headers can be inspected.
+Values are joined with `, `, control characters become spaces and each value
+is cut to 256 bytes (ending in `...`). At most 10 names. Headers that can carry
+secrets are refused: `Set-Cookie`, `Www-Authenticate`, `Proxy-Authenticate`,
+`Authentication-Info`, `Location`, `Content-Location`, credential headers, and
+any name containing `token`, `secret`, `password`, `session`, `api-key`,
+`csrf`, `cookie`, `auth`, `credential` or `signature`. Cache-status headers such as `Cache-Status`, `CF-Cache-Status`,
+`X-Cache`, `Age` and `X-Served-By` are fine.
+
+From Go, set `Options.Method` (`"get"` or `"head"`), `Options.Headers`
+(`[]string` of `Name: value`) and `Options.ResponseHeaders` (`[]string` of
+names).
 
 ### States
 
@@ -196,10 +284,37 @@ code, empty when there was no response.
 | `unknown` | the CDN does not expose a cache status |
 | `skipped-robots` | a sitemap URL not requested because of `robots.txt` |
 
+### Failing the run
+
+> **Behavior change in 1.1.** Before 1.2 the default `--fail-on` was
+> `miss,client-error,error,incomplete,noindex,redirect-error`. The default now
+> fails the run only for real breakage: `error` (a 5xx, timeout or network
+> error), `client-error` (a 404, 410...), `noindex`, and `incomplete` (the run did not finish, so nothing was
+> verified). A cache problem (`miss`, `bypass`, `stale`) no longer turns the
+> run red: it is a **warning**. To restore the old behavior:
+>
+> ```
+> sitewarm scan --from-sitemap https://example.com/sitemap.xml \
+>   --fail-on miss,client-error,error,incomplete,noindex,redirect-error
+> ```
+>
+> From Go, set `Options.FailOn = sitewarm.StrictFailOn`. Any `--fail-on` you
+> pass is honored exactly: the exit code, `failed` and `settings.fail_on` are
+> the same as before for the same value.
+
+A cache problem that is not in `--fail-on` is reported as a warning: the
+exit code stays `0`, the row is marked `!`, a `note:` line counts them, and the
+JSON report has `warned: true` on each such result and `summary.warned` (both
+left out when zero). The verdict then reads `passed with warnings: N of M
+results are not served from cache (...); cache not verified for them`, never
+`cache verified`. Put `miss` (or `bypass`, `stale`) in `--fail-on` to fail on
+them. `redirect-error` (a loop, more than 5 hops or a hop to another host) no longer
+fails by default; add it to `--fail-on` if you want it red.
+
 ### Failing on `noindex`
 
 `noindex` is not a cache state but a `--fail-on` token, and it is in the
-default. A result fails with it when the final response of a successful
+default (before and after 1.2). A result fails with it when the final response of a successful
 request says the page should not be indexed: an `X-Robots-Tag` header, or a
 `robots` or `googlebot` meta tag in the first 256 KB of an HTML page, with
 `noindex`. A body that cannot be decoded (`indexability-error`) also fails with
@@ -290,8 +405,8 @@ a file. Top-level fields:
 | `tool`, `version` | `sitewarm` and the version that ran |
 | `started_at`, `finished_at`, `duration_ms` | timing of the run |
 | `stopped` | present when the run ended early: `run-timeout`, `SIGINT`, `SIGTERM` or `canceled` |
-| `settings` | the options used: `source`, `top`, `profiles`, `concurrency`, `rps`, `retry_interval`, `max_wait`, `run_timeout`, `fail_on`, and `ignore_robots` when set |
-| `summary` | `total`, `by_state` (count per state), `hit_ratio`, `failed`, `passed`, `verdict` |
+| `settings` | the options used: `source`, `top`, `profiles`, `concurrency`, `rps`, `retry_interval`, `max_wait`, `run_timeout`, `fail_on`, `ignore_robots` when set, and, when used, `method` (`GET` or `HEAD`), `request_headers` (names only) and `response_headers` (names) |
+| `summary` | `total`, `by_state` (count per state), `hit_ratio`, `failed`, `warned` (when not zero), `passed`, `verdict` |
 | `warnings` | standing limitations plus any warning from reading the sitemap |
 | `results` | one entry per URL and profile |
 
@@ -304,6 +419,7 @@ Each entry in `results`:
 | `final_url`, `redirects` | where it ended up, and the hops (`url`, `status`) |
 | `initial_state`, `state` | state of the first request and of the last one |
 | `failed` | the result is in `--fail-on` |
+| `warned` | a cache problem (`miss`, `bypass`, `stale`) that did not fail the run because its state is not in `--fail-on`; left out when false |
 | `attempts`, `http_status` | requests made, status of the last one |
 | `cdn`, `cache_status_raw`, `pop`, `other_cdns` | CDN that decided, its raw cache header value, the PoP when exposed, other CDNs seen |
 | `ttfb_first_ms`, `ttfb_final_ms`, `time_to_hit_ms` | milliseconds, `null` when not measured |
@@ -313,6 +429,8 @@ Each entry in `results`:
 | `indexability`, `indexability_detail` | see [Failing on `noindex`](#failing-on-noindex) |
 | `canonical` | the absolute URL in the first `<link rel="canonical">` of the page's `<head>`, resolved against the final URL, at most 2048 bytes; left out when the page has none or the value is not an http(s) URL |
 | `warmed` | `true` when the reported measurement came after the URL had already been requested once in this run, or the first response was already a `HIT`; `false` for a single request that was not a `HIT` |
+| `method` | `GET` or `HEAD`: the method of the reported measurement; left out for a URL that was not requested |
+| `response_headers` | with `--response-header`, the recorded values of the named response headers that were present, each cut to 256 bytes; left out when none |
 | `detail`, `warnings` | explanation of the state, and per-result warnings |
 
 Fields with no value are left out, except `ttfb_first_ms`, `ttfb_final_ms`,

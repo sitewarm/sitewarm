@@ -105,6 +105,9 @@ func scanCmd(ctx context.Context, e env, code *int) *cobra.Command {
 			if (opts.TopFrom == "") == (opts.FromSitemap == "") {
 				return sitewarm.ErrSource
 			}
+			if strings.EqualFold(strings.TrimSpace(opts.Method), "head") {
+				fmt.Fprintln(e.stderr, "warning: "+report.DiagnosticHead+"; this run only reads what the CDN reports")
+			}
 			if opts.FromSitemap != "" && opts.IgnoreRobots {
 				fmt.Fprintln(e.stderr, "warning: --ignore-robots set; robots.txt is not checked")
 			}
@@ -179,12 +182,15 @@ func scanCmd(ctx context.Context, e env, code *int) *cobra.Command {
 	f.IntVar(&opts.Top, "top", opts.Top, "warm only the first N URLs")
 	f.StringVar(&opts.AcceptLanguage, "accept-language", "", "Accept-Language for the browser presets")
 	f.StringSliceVar(&opts.CookieHosts, "cookie-hosts", nil, "hosts allowed to receive SITEWARM_COOKIE_<PROFILE> cookies (HTTPS only)")
+	f.StringVar(&opts.Method, "method", opts.Method, "request method: get, or head (diagnostic: HEAD does not warm caches)")
+	f.StringArrayVar(&opts.Headers, "header", nil, "extra request header 'Name: value', repeatable (only cache debug headers are allowed: Fastly-Debug, X-Cache-Debug, Akamai Pragma tokens; only names are reported)")
+	f.StringSliceVar(&opts.ResponseHeaders, "response-header", nil, "response header name to record per URL in the report, repeatable or comma-separated")
 	f.IntVar(&opts.Concurrency, "concurrency", opts.Concurrency, "requests in flight at once")
 	f.Float64Var(&opts.RPS, "rps", opts.RPS, "global requests per second, retries included")
 	f.DurationVar(&opts.RetryInterval, "retry-interval", opts.RetryInterval, "wait between verification attempts")
 	f.DurationVar(&opts.MaxWait, "max-wait", opts.MaxWait, "how long to keep retrying a miss or stale URL (0 = one request)")
 	f.DurationVar(&opts.RunTimeout, "run-timeout", opts.RunTimeout, "cap for the whole run; unfinished URLs become incomplete")
-	f.StringVar(&opts.FailOn, "fail-on", opts.FailOn, "states that make the run fail (comma-separated; empty = never)")
+	f.StringVar(&opts.FailOn, "fail-on", opts.FailOn, "states that make the run fail (comma-separated; empty = never). Default: error,incomplete,noindex,client-error (real breakage only; cache misses are warnings). Strict 1.1 behavior: miss,client-error,error,incomplete,noindex,redirect-error")
 	f.StringVar(&format, "format", "table", "stdout format: table, json or csv (url,status,state)")
 	f.BoolVar(&noUpdateCheck, "no-update-check", false, "do not look for a newer sitewarm release (also SITEWARM_NO_UPDATE_CHECK=1)")
 	f.StringVar(&reportPath, "report", "", "also write the JSON report to this file")
