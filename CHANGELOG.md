@@ -7,10 +7,22 @@ the public API.
 
 ## [Unreleased]
 
-## [1.1.0-rc.1] - 2026-10-27
+## [1.1.0] - YYYY-MM-DD
+
+All changes to the JSON report are additive: existing fields keep their name,
+type and meaning, and the new ones are optional or have a zero value.
 
 ### Added
 
+- Each entry in the JSON report has `canonical` (the canonical URL of the
+  page, when it has one) and `warmed` (whether the measurement came after the
+  URL had been requested before, or was already a `HIT`). Existing fields are
+  unchanged. In Go, `Result` entries have `Canonical` and `Warmed`.
+- With `--from-sitemap`, each entry in the JSON report has an optional
+  `lastmod`: the `<lastmod>` of the URL as written in the sitemap. It is left
+  out when the sitemap has none or the value is not a W3C datetime, and it
+  never changes a state or the verdict. The existing fields are unchanged.
+  In Go, `Result` entries have a `LastMod` string.
 - Each entry in the JSON report has an optional `set_cookie_names`: the names
   of the cookies the response set (the text before the first `=` of each
   `Set-Cookie` header), at most 10, each at most 64 bytes, once each, in
@@ -18,21 +30,20 @@ the public API.
   left out when there are none; `set_cookie` keeps its meaning and the
   existing fields are unchanged. In Go, `Result` entries have a
   `SetCookieNames` slice.
-
 - `sitewarm scan` prints a one-line notice on stderr when a newer release
   exists. It is off in CI, when stderr is not a terminal and with
   `SITEWARM_NO_UPDATE_CHECK=1` or `--no-update-check`; it never installs
   anything, never delays a run and caches the answer for 24 hours. See
   "Update notice" in the README for what the request sends.
-- With `--from-sitemap`, each entry in the JSON report has an optional
-  `lastmod`: the `<lastmod>` of the URL as written in the sitemap. It is left
-  out when the sitemap has none or the value is not a W3C datetime, and it
-  never changes a state or the verdict. The existing fields are unchanged.
-  In Go, `Result` entries have a `LastMod` string.
-- Each entry in the JSON report has `canonical` (the canonical URL of the
-  page, when it has one) and `warmed` (whether the measurement came after the
-  URL had been requested before, or was already a `HIT`). Existing fields are
-  unchanged. In Go, `Result` entries have `Canonical` and `Warmed`.
+
+### Changed
+
+- `robots.txt` is requested once per host, and a warning about it is printed
+  once, even when many URLs of that host are checked at the same time.
+- `robots.txt` rules match after percent-encoding normalisation (RFC 9309), so
+  `/a%7Eb` and `/a~b` are the same path. A rule never ranks lower than it did
+  before; some paths that a rule written in another spelling used to miss are
+  now skipped as disallowed.
 
 ## [1.0.2] - 2026-10-24
 
