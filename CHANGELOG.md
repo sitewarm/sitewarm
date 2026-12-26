@@ -15,7 +15,7 @@ the public API.
   red only for real breakage: a 5xx, timeout or network error (`error`), a 4xx
   (`client-error`), a `noindex` page, or a run that did not finish (`incomplete`). A cache problem
   (`miss`, `bypass`, `stale`) is a warning and no longer changes the exit code,
-  and `redirect-error` no longer fails by default. CI that
+  and `redirect-error` no longer fails by default (it is a warning too). CI that
   relied on the old default to fail on a cache miss or a redirect error now passes. To
   restore the old behavior pass
   `--fail-on miss,client-error,error,incomplete,noindex,redirect-error`, or in
@@ -31,7 +31,7 @@ the public API.
   out when zero; existing fields and the schema are unchanged). The verdict of
   such a run reads `passed with warnings: ... cache not verified for them`
   instead of `cache verified`. This also applies to any `--fail-on` value that
-  leaves `miss`, `bypass` or `stale` out. In Go, `Entry` has `Warned` and
+  leaves `miss`, `bypass`, `stale` or `redirect-error` out. In Go, `Entry` has `Warned` and
   `Summary` has `Warned`.
 - `--method head` (Go: `Options.Method`) probes with HEAD instead of GET. It is
   labelled as a diagnostic everywhere (table, stderr, `warnings`, `verdict`):

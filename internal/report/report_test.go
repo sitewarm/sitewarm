@@ -37,7 +37,7 @@ func TestDefaultFailOnIsRealBreakageOnly(t *testing.T) {
 	}
 }
 
-// Strict 1.1 default, spelled out: an explicit value behaves as before.
+// The strict default from before 1.1.0, spelled out: an explicit value behaves as before.
 func TestStrictFailOn(t *testing.T) {
 	f, err := ParseFailOn(StrictFailOn)
 	if err != nil {
@@ -283,13 +283,30 @@ func TestBuildCacheProblemsAreWarningsByDefault(t *testing.T) {
 	if !strings.Contains(strings.Join(r.Warnings, "\n"), "a warning, not a failure") {
 		t.Fatalf("warnings = %v", r.Warnings)
 	}
+	// A redirect error left out of --fail-on is a warning too: no cache
+	// state was observed, so the run never says the cache was verified,
+	// even when every result is one.
+	for _, outs := range [][]verify.Outcome{
+		{out(cdn.RedirectError), out(cdn.RedirectError)},
+		{out(cdn.Hit), out(cdn.RedirectError)},
+	} {
+		r = &Report{}
+		Build(r, outs, failOn)
+		last := r.Results[len(r.Results)-1]
+		if !r.Summary.Passed || r.Summary.Warned == 0 || !last.Warned || last.Failed {
+			t.Fatalf("redirect-error: summary %+v entry %+v", r.Summary, last)
+		}
+		if v := r.Summary.Verdict; !strings.HasPrefix(v, "passed with warnings: ") || !strings.Contains(v, "redirect-error=") || strings.Contains(v, verdictPass) {
+			t.Fatalf("redirect-error verdict %q", v)
+		}
+	}
 	// A real failure still fails and is not counted as a warning.
 	r = &Report{}
 	Build(r, []verify.Outcome{out(cdn.Miss), out(cdn.Error)}, failOn)
 	if r.Summary.Passed || r.Summary.Failed != 1 || r.Summary.Warned != 1 {
 		t.Fatalf("summary = %+v", r.Summary)
 	}
-	// Strict mode with only failing states and hits: the 1.1 output is
+	// Strict mode with only failing states and hits: the output from before 1.1.0 is
 	// unchanged (no warned field, same verdict, same warnings).
 	strict, _ := ParseFailOn(StrictFailOn)
 	r = &Report{}
