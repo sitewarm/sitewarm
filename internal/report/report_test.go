@@ -37,7 +37,7 @@ func TestDefaultFailOnIsRealBreakageOnly(t *testing.T) {
 	}
 }
 
-// Strict 1.1 default, spelled out: an explicit value behaves as before.
+// Strict 1.0 default, spelled out: an explicit value behaves as before.
 func TestStrictFailOn(t *testing.T) {
 	f, err := ParseFailOn(StrictFailOn)
 	if err != nil {

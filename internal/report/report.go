@@ -29,7 +29,7 @@ const (
 // Cache problems (miss, bypass, stale) are reported as warnings.
 const DefaultFailOn = "error,incomplete,noindex,client-error"
 
-// StrictFailOn is the --fail-on default of sitewarm 1.1 and earlier. Pass it
+// StrictFailOn is the --fail-on default of sitewarm 1.0 and earlier. Pass it
 // to --fail-on to restore that behavior.
 const StrictFailOn = "miss,client-error,error,incomplete,noindex,redirect-error"
 
