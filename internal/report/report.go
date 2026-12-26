@@ -23,8 +23,19 @@ const (
 	Inconclusive = string(probe.IndexabilityInconclusive)
 )
 
-// DefaultFailOn is the documented --fail-on default.
-const DefaultFailOn = "miss,client-error,error,incomplete,noindex,redirect-error"
+// DefaultFailOn is the documented --fail-on default: only real breakage turns
+// a run red, a 5xx or unreachable page (error), a page that is noindex or answers 4xx
+// (client-error), or a run that did not finish (incomplete).
+// Cache problems (miss, bypass, stale) are reported as warnings.
+const DefaultFailOn = "error,incomplete,noindex,client-error"
+
+// StrictFailOn is the --fail-on default of sitewarm 1.1 and earlier. Pass it
+// to --fail-on to restore that behavior.
+const StrictFailOn = "miss,client-error,error,incomplete,noindex,redirect-error"
+
+// warnStates are the cache problems reported as warnings when they do not
+// fail the run. They never change the exit code.
+var warnStates = map[cdn.State]bool{cdn.Miss: true, cdn.Bypass: true, cdn.Stale: true}
 
 // FailOn is the set of states (plus noindex tokens) that fail a run.
 type FailOn map[string]bool
@@ -93,12 +104,15 @@ type Entry struct {
 	Profile string `json:"profile"`
 	// LastMod is the <lastmod> of the URL in the sitemap, as written. It is
 	// informational: it never affects a state or the verdict.
-	LastMod      string          `json:"lastmod,omitempty"`
-	FinalURL     string          `json:"final_url,omitempty"`
-	Redirects    []probe.Hop     `json:"redirects,omitempty"`
-	InitialState cdn.State       `json:"initial_state,omitempty"`
-	State        cdn.State       `json:"state"`
-	Failed       bool            `json:"failed"`
+	LastMod      string      `json:"lastmod,omitempty"`
+	FinalURL     string      `json:"final_url,omitempty"`
+	Redirects    []probe.Hop `json:"redirects,omitempty"`
+	InitialState cdn.State   `json:"initial_state,omitempty"`
+	State        cdn.State   `json:"state"`
+	Failed       bool        `json:"failed"`
+	// Warned is true for a cache problem (miss, bypass, stale) that did not
+	// fail the run because its state is not in --fail-on.
+	Warned       bool            `json:"warned,omitempty"`
 	Attempts     int             `json:"attempts"`
 	HTTPStatus   int             `json:"http_status,omitempty"`
 	CDN          string          `json:"cdn,omitempty"`
@@ -142,8 +156,11 @@ type Summary struct {
 	ByState  map[cdn.State]int `json:"by_state"`
 	HitRatio float64           `json:"hit_ratio"`
 	Failed   int               `json:"failed"`
-	Passed   bool              `json:"passed"`
-	Verdict  string            `json:"verdict"`
+	// Warned counts the results with a cache problem (miss, bypass, stale)
+	// that is not in --fail-on. It is left out when zero.
+	Warned  int    `json:"warned,omitempty"`
+	Passed  bool   `json:"passed"`
+	Verdict string `json:"verdict"`
 }
 
 // Settings echoes the options the run used.
@@ -208,6 +225,7 @@ func Build(r *Report, outcomes []verify.Outcome, failOn FailOn) {
 	}
 	r.Warnings = append(standing, r.Warnings...)
 	s := Summary{ByState: map[cdn.State]int{}}
+	warnCounts := map[cdn.State]int{}
 	r.Results = make([]Entry, 0, len(outcomes))
 	for _, o := range outcomes {
 		e := entry(o)
@@ -219,6 +237,10 @@ func Build(r *Report, outcomes []verify.Outcome, failOn FailOn) {
 		s.ByState[e.State]++
 		if e.Failed {
 			s.Failed++
+		} else if warnStates[e.State] {
+			e.Warned = true
+			s.Warned++
+			warnCounts[e.State]++
 		}
 		r.Results = append(r.Results, e)
 	}
@@ -231,6 +253,19 @@ func Build(r *Report, outcomes []verify.Outcome, failOn FailOn) {
 	noneVerified := s.ByState[cdn.SkippedRobots] == s.Total
 	s.Passed = s.Failed == 0 && !noneVerified
 	s.Verdict = verdict(s, noneVerified)
+	if s.Warned > 0 {
+		var parts []string
+		for _, st := range cdn.States {
+			if n := warnCounts[st]; n > 0 {
+				parts = append(parts, fmt.Sprintf("%s=%d", st, n))
+			}
+		}
+		detail := strings.Join(parts, " ")
+		r.Warnings = append(r.Warnings, fmt.Sprintf("%d results are not served from cache (%s): a warning, not a failure, because those states are not in --fail-on; add them to --fail-on (or use %q) to fail on them", s.Warned, detail, StrictFailOn))
+		if s.Passed {
+			s.Verdict = fmt.Sprintf("passed with warnings: %d of %d results are not served from cache (%s); cache not verified for them; deploy freshness not verified", s.Warned, s.Total, detail)
+		}
+	}
 	if head {
 		s.Verdict = headVerdict(s.Verdict)
 	}
@@ -435,7 +470,7 @@ func WriteTable(w io.Writer, r *Report) error {
 		switch {
 		case e.Failed:
 			mark = " ✗"
-		case attention[e.State]:
+		case e.Warned, attention[e.State]:
 			mark = " !"
 		}
 		fmt.Fprintf(tw, "%s%s\t%s\t%s\t%s\t%s\t%s→%s\t%s\t%s\t\n",
@@ -460,7 +495,7 @@ func WriteTable(w io.Writer, r *Report) error {
 		}
 	}
 	if len(notable) > 0 {
-		fmt.Fprintf(w, "attention (not failing unless in --fail-on): %s\n", strings.Join(notable, " "))
+		fmt.Fprintf(w, "attention (warnings, not failing unless in --fail-on): %s\n", strings.Join(notable, " "))
 	}
 	var stale []string
 	for _, e := range r.Results {

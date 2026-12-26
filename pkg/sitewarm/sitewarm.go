@@ -54,6 +54,9 @@ const (
 	DefaultMaxWait       = 5 * time.Minute
 	DefaultRunTimeout    = 15 * time.Minute
 	DefaultFailOn        = report.DefaultFailOn
+	// StrictFailOn is the default of sitewarm 1.1 and earlier: a miss, a 4xx,
+	// an incomplete run or a redirect error fails too.
+	StrictFailOn = report.StrictFailOn
 )
 
 // Options configures a scan.

@@ -147,7 +147,9 @@ func TestExitCodes(t *testing.T) {
 		want int
 	}{
 		{"pass", []string{"scan", "--top-from", csvFor(t, hit.URL+"/"), "--rps", "0"}, 0},
-		{"fail-on miss", []string{"scan", "--top-from", csvFor(t, miss.URL+"/"), "--rps", "0", "--max-wait", "0"}, 1},
+		{"miss is a warning by default", []string{"scan", "--top-from", csvFor(t, miss.URL+"/"), "--rps", "0", "--max-wait", "0"}, 0},
+		{"fail-on miss", []string{"scan", "--top-from", csvFor(t, miss.URL+"/"), "--rps", "0", "--max-wait", "0", "--fail-on", "miss"}, 1},
+		{"strict fail-on", []string{"scan", "--top-from", csvFor(t, miss.URL+"/"), "--rps", "0", "--max-wait", "0", "--fail-on", "miss,client-error,error,incomplete,noindex,redirect-error"}, 1},
 		{"empty fail-on", []string{"scan", "--top-from", csvFor(t, miss.URL+"/"), "--rps", "0", "--max-wait", "0", "--fail-on", ""}, 0},
 		{"no source", []string{"scan"}, 2},
 		{"bad flag", []string{"scan", "--nope"}, 2},

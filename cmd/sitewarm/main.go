@@ -190,7 +190,7 @@ func scanCmd(ctx context.Context, e env, code *int) *cobra.Command {
 	f.DurationVar(&opts.RetryInterval, "retry-interval", opts.RetryInterval, "wait between verification attempts")
 	f.DurationVar(&opts.MaxWait, "max-wait", opts.MaxWait, "how long to keep retrying a miss or stale URL (0 = one request)")
 	f.DurationVar(&opts.RunTimeout, "run-timeout", opts.RunTimeout, "cap for the whole run; unfinished URLs become incomplete")
-	f.StringVar(&opts.FailOn, "fail-on", opts.FailOn, "states that make the run fail (comma-separated; empty = never)")
+	f.StringVar(&opts.FailOn, "fail-on", opts.FailOn, "states that make the run fail (comma-separated; empty = never). Default: error,incomplete,noindex,client-error (real breakage only; cache misses are warnings). Strict 1.1 behavior: miss,client-error,error,incomplete,noindex,redirect-error")
 	f.StringVar(&format, "format", "table", "stdout format: table, json or csv (url,status,state)")
 	f.BoolVar(&noUpdateCheck, "no-update-check", false, "do not look for a newer sitewarm release (also SITEWARM_NO_UPDATE_CHECK=1)")
 	f.StringVar(&reportPath, "report", "", "also write the JSON report to this file")
