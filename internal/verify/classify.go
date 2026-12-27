@@ -46,6 +46,10 @@ func Classify(obs probe.Observation) Verdict {
 		return Verdict{State: cdn.Unknown, CDN: res, Detail: http.StatusText(obs.Status)}
 	}
 
+	// Precedence: the CDN's own report is the fact. Cache-Control only
+	// explains a MISS (it becomes Bypass); it never overrides a HIT or STALE,
+	// because the CDN may serve a copy stored before no-store was set, or under
+	// another cache key. The Action surfaces that contradiction as a warning.
 	v := Verdict{State: res.State, CDN: res}
 	if v.State == cdn.Miss && hasDirective(obs.Header.Values("Cache-Control"), "private", "no-store") {
 		v.State = cdn.Bypass

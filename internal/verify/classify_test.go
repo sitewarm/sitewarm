@@ -32,6 +32,7 @@ func TestClassifyObservation(t *testing.T) {
 		{"hit", probe.Observation{Status: 200, Header: h("Cf-Cache-Status", "HIT")}, cdn.Hit},
 		{"miss private is bypass", probe.Observation{Status: 200, Header: h("X-Vercel-Cache", "MISS", "Cache-Control", "private, max-age=0")}, cdn.Bypass},
 		{"miss no-store is bypass", probe.Observation{Status: 200, Header: h("Cf-Cache-Status", "MISS", "Cache-Control", "no-store")}, cdn.Bypass},
+		{"hit with no-store stays hit", probe.Observation{Status: 200, Header: h("X-Vercel-Cache", "HIT", "Age", "120", "Cache-Control", "no-store")}, cdn.Hit},
 		{"plain miss", probe.Observation{Status: 200, Header: h("Cf-Cache-Status", "MISS", "Cache-Control", "public, s-maxage=60")}, cdn.Miss},
 		{"vary user-agent", probe.Observation{Status: 200, Header: h("Cf-Cache-Status", "HIT", "Vary", "Accept-Encoding, User-Agent")}, cdn.VariantUnverifiable},
 		{"vary accept-encoding is fine", probe.Observation{Status: 200, Header: h("Cf-Cache-Status", "HIT", "Vary", "Accept-Encoding")}, cdn.Hit},
