@@ -5,7 +5,28 @@ All notable changes to sitewarm are listed here. The format follows
 [Semantic Versioning](https://semver.org/). The Go packages under `pkg/` are
 the public API.
 
-## [1.1.0] - Unreleased
+## [Unreleased]
+
+### Fixed
+
+- A `redirect-error` (a loop, more than 5 hops or a hop to another host) that
+  is not in `--fail-on` is now reported as a warning, like `miss`, `bypass`
+  and `stale`: the row is marked `!`, the `note:` line counts it, the result
+  has `warned` and the verdict reads `passed with warnings: ... cache not
+  verified for them`. Since 1.1.1 took `redirect-error` out of the default
+  `--fail-on`, such a run passed with the verdict `cache verified`, although
+  no cache state was observed. The exit code does not change, and a
+  `--fail-on` that includes `redirect-error` behaves as before.
+
+## [1.1.1] - 2026-12-27
+
+> **Note: use v1.1.1, not v1.1.0.** The tag `v1.1.0` was created on the wrong
+> commit (it contains the same code as the 1.0.x line at `2307da1`, not the
+> changes listed below). It is retracted in `go.mod`.
+
+All changes to the JSON report are additive (the one change of default is under
+"Changed"): existing fields keep their name,
+type and meaning, and the new ones are optional or have a zero value.
 
 ### Changed
 
@@ -15,23 +36,50 @@ the public API.
   red only for real breakage: a 5xx, timeout or network error (`error`), a 4xx
   (`client-error`), a `noindex` page, or a run that did not finish (`incomplete`). A cache problem
   (`miss`, `bypass`, `stale`) is a warning and no longer changes the exit code,
-  and `redirect-error` no longer fails by default (it is a warning too). CI that
+  and `redirect-error` no longer fails by default. CI that
   relied on the old default to fail on a cache miss or a redirect error now passes. To
   restore the old behavior pass
   `--fail-on miss,client-error,error,incomplete,noindex,redirect-error`, or in
   Go set `Options.FailOn = sitewarm.StrictFailOn` (new constant, the old
   default). An explicit `--fail-on` is honored exactly as before: same exit
   code, `failed` flags and `settings.fail_on`.
+- `robots.txt` is requested once per host, and a warning about it is printed
+  once, even when many URLs of that host are checked at the same time.
+- `robots.txt` rules match after percent-encoding normalisation (RFC 9309), so
+  `/a%7Eb` and `/a~b` are the same path. A rule never ranks lower than it did
+  before; some paths that a rule written in another spelling used to miss are
+  now skipped as disallowed.
 
 ### Added
 
+- Each entry in the JSON report has `canonical` (the canonical URL of the
+  page, when it has one) and `warmed` (whether the measurement came after the
+  URL had been requested before, or was already a `HIT`). Existing fields are
+  unchanged. In Go, `Result` entries have `Canonical` and `Warmed`.
+- With `--from-sitemap`, each entry in the JSON report has an optional
+  `lastmod`: the `<lastmod>` of the URL as written in the sitemap. It is left
+  out when the sitemap has none or the value is not a W3C datetime, and it
+  never changes a state or the verdict. The existing fields are unchanged.
+  In Go, `Result` entries have a `LastMod` string.
+- Each entry in the JSON report has an optional `set_cookie_names`: the names
+  of the cookies the response set (the text before the first `=` of each
+  `Set-Cookie` header), at most 10, each at most 64 bytes, once each, in
+  header order. Values and attributes are never read into the report. It is
+  left out when there are none; `set_cookie` keeps its meaning and the
+  existing fields are unchanged. In Go, `Result` entries have a
+  `SetCookieNames` slice.
+- `sitewarm scan` prints a one-line notice on stderr when a newer release
+  exists. It is off in CI, when stderr is not a terminal and with
+  `SITEWARM_NO_UPDATE_CHECK=1` or `--no-update-check`; it never installs
+  anything, never delays a run and caches the answer for 24 hours. See
+  "Update notice" in the README for what the request sends.
 - Cache problems that do not fail the run are reported as warnings: the table
   marks the row `!`, a `note:` line counts them, and the JSON report has the
   optional `warned` on each such result and `warned` in `summary` (both left
   out when zero; existing fields and the schema are unchanged). The verdict of
   such a run reads `passed with warnings: ... cache not verified for them`
   instead of `cache verified`. This also applies to any `--fail-on` value that
-  leaves `miss`, `bypass`, `stale` or `redirect-error` out. In Go, `Entry` has `Warned` and
+  leaves `miss`, `bypass` or `stale` out. In Go, `Entry` has `Warned` and
   `Summary` has `Warned`.
 - `--method head` (Go: `Options.Method`) probes with HEAD instead of GET. It is
   labelled as a diagnostic everywhere (table, stderr, `warnings`, `verdict`):
@@ -55,33 +103,10 @@ the public API.
   version, so none changes. In Go, `Result` entries have `Method` and
   `ResponseHeaders`, and `Result.Settings` has `Method`, `RequestHeaders` and
   `ResponseHeaders`.
-
-## [1.1.0-rc.1] - 2026-10-27
-
-### Added
-
-- Each entry in the JSON report has an optional `set_cookie_names`: the names
-  of the cookies the response set (the text before the first `=` of each
-  `Set-Cookie` header), at most 10, each at most 64 bytes, once each, in
-  header order. Values and attributes are never read into the report. It is
-  left out when there are none; `set_cookie` keeps its meaning and the
-  existing fields are unchanged. In Go, `Result` entries have a
-  `SetCookieNames` slice.
-
-- `sitewarm scan` prints a one-line notice on stderr when a newer release
-  exists. It is off in CI, when stderr is not a terminal and with
-  `SITEWARM_NO_UPDATE_CHECK=1` or `--no-update-check`; it never installs
-  anything, never delays a run and caches the answer for 24 hours. See
-  "Update notice" in the README for what the request sends.
-- With `--from-sitemap`, each entry in the JSON report has an optional
-  `lastmod`: the `<lastmod>` of the URL as written in the sitemap. It is left
-  out when the sitemap has none or the value is not a W3C datetime, and it
-  never changes a state or the verdict. The existing fields are unchanged.
-  In Go, `Result` entries have a `LastMod` string.
-- Each entry in the JSON report has `canonical` (the canonical URL of the
-  page, when it has one) and `warmed` (whether the measurement came after the
-  URL had been requested before, or was already a `HIT`). Existing fields are
-  unchanged. In Go, `Result` entries have `Canonical` and `Warmed`.
+- A tagged release publishes a Homebrew cask to `sitewarm/homebrew-tap`, so
+  macOS users can install with `brew install sitewarm/tap/sitewarm`. The cask
+  removes the quarantine mark from the `sitewarm` binary only; the binary is not
+  signed or notarized yet. Pre-release tags are not published to Homebrew.
 
 ## [1.0.2] - 2026-10-24
 

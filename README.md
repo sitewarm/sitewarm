@@ -286,7 +286,7 @@ names).
 
 ### Failing the run
 
-> **Behavior change in 1.1.0.** Before 1.1.0 the default `--fail-on` was
+> **Behavior change in 1.1.** Before 1.1 the default `--fail-on` was
 > `miss,client-error,error,incomplete,noindex,redirect-error`. The default now
 > fails the run only for real breakage: `error` (a 5xx, timeout or network
 > error), `client-error` (a 404, 410...), `noindex`, and `incomplete` (the run did not finish, so nothing was
@@ -315,7 +315,7 @@ a warning in the same way. Add it to `--fail-on` if you want it red.
 ### Failing on `noindex`
 
 `noindex` is not a cache state but a `--fail-on` token, and it is in the
-default (before and after 1.1.0). A result fails with it when the final response of a successful
+default (before and after 1.1). A result fails with it when the final response of a successful
 request says the page should not be indexed: an `X-Robots-Tag` header, or a
 `robots` or `googlebot` meta tag in the first 256 KB of an HTML page, with
 `noindex`. A body that cannot be decoded (`indexability-error`) also fails with
@@ -460,7 +460,7 @@ What changes on purpose:
 ### Update notice
 
 When a newer release exists, `sitewarm scan` prints one line to stderr after
-the report, for example `sitewarm: 1.1.0 is available (you have 1.0.2): <release URL>`.
+the report, for example `sitewarm: 1.1.1 is available (you have 1.0.2): <release URL>`.
 It never installs anything; update with the channel you installed from.
 
 The check is a plain `GET` of the latest release of `sitewarm/sitewarm` on the

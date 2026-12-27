@@ -37,7 +37,7 @@ func TestDefaultFailOnIsRealBreakageOnly(t *testing.T) {
 	}
 }
 
-// The strict default from before 1.1.0, spelled out: an explicit value behaves as before.
+// Strict 1.0 default, spelled out: an explicit value behaves as before.
 func TestStrictFailOn(t *testing.T) {
 	f, err := ParseFailOn(StrictFailOn)
 	if err != nil {
@@ -306,7 +306,7 @@ func TestBuildCacheProblemsAreWarningsByDefault(t *testing.T) {
 	if r.Summary.Passed || r.Summary.Failed != 1 || r.Summary.Warned != 1 {
 		t.Fatalf("summary = %+v", r.Summary)
 	}
-	// Strict mode with only failing states and hits: the output from before 1.1.0 is
+	// Strict mode with only failing states and hits: the 1.0 output is
 	// unchanged (no warned field, same verdict, same warnings).
 	strict, _ := ParseFailOn(StrictFailOn)
 	r = &Report{}
