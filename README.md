@@ -459,7 +459,7 @@ What changes on purpose:
 ### Update notice
 
 When a newer release exists, `sitewarm scan` prints one line to stderr after
-the report, for example `sitewarm: 1.1.0 is available (you have 1.0.2): <release URL>`.
+the report, for example `sitewarm: 1.1.1 is available (you have 1.0.2): <release URL>`.
 It never installs anything; update with the channel you installed from.
 
 The check is a plain `GET` of the latest release of `sitewarm/sitewarm` on the

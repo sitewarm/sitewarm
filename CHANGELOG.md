@@ -7,7 +7,11 @@ the public API.
 
 ## [Unreleased]
 
-## [1.1.0] - 2026-12-26
+## [1.1.1] - 2026-12-27
+
+> **Note: use v1.1.1, not v1.1.0.** The tag `v1.1.0` was created on the wrong
+> commit (it contains the same code as the 1.0.x line at `2307da1`, not the
+> changes listed below). It is retracted in `go.mod`.
 
 All changes to the JSON report are additive (the one change of default is under
 "Changed"): existing fields keep their name,
