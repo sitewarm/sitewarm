@@ -309,7 +309,8 @@ left out when zero). The verdict then reads `passed with warnings: N of M
 results are not served from cache (...); cache not verified for them`, never
 `cache verified`. Put `miss` (or `bypass`, `stale`) in `--fail-on` to fail on
 them. `redirect-error` (a loop, more than 5 hops or a hop to another host) no longer
-fails by default; add it to `--fail-on` if you want it red.
+fails by default either: no cache state was observed for it, so it is reported as
+a warning in the same way. Add it to `--fail-on` if you want it red.
 
 ### Failing on `noindex`
 
@@ -419,7 +420,7 @@ Each entry in `results`:
 | `final_url`, `redirects` | where it ended up, and the hops (`url`, `status`) |
 | `initial_state`, `state` | state of the first request and of the last one |
 | `failed` | the result is in `--fail-on` |
-| `warned` | a cache problem (`miss`, `bypass`, `stale`) that did not fail the run because its state is not in `--fail-on`; left out when false |
+| `warned` | a cache problem (`miss`, `bypass`, `stale`) or a `redirect-error` that did not fail the run because its state is not in `--fail-on`; left out when false |
 | `attempts`, `http_status` | requests made, status of the last one |
 | `cdn`, `cache_status_raw`, `pop`, `other_cdns` | CDN that decided, its raw cache header value, the PoP when exposed, other CDNs seen |
 | `ttfb_first_ms`, `ttfb_final_ms`, `time_to_hit_ms` | milliseconds, `null` when not measured |

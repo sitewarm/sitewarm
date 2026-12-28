@@ -26,16 +26,19 @@ const (
 // DefaultFailOn is the documented --fail-on default: only real breakage turns
 // a run red, a 5xx or unreachable page (error), a page that is noindex or answers 4xx
 // (client-error), or a run that did not finish (incomplete).
-// Cache problems (miss, bypass, stale) are reported as warnings.
+// Cache problems (miss, bypass, stale) and redirect errors are reported as
+// warnings.
 const DefaultFailOn = "error,incomplete,noindex,client-error"
 
 // StrictFailOn is the --fail-on default of sitewarm 1.0 and earlier. Pass it
 // to --fail-on to restore that behavior.
 const StrictFailOn = "miss,client-error,error,incomplete,noindex,redirect-error"
 
-// warnStates are the cache problems reported as warnings when they do not
-// fail the run. They never change the exit code.
-var warnStates = map[cdn.State]bool{cdn.Miss: true, cdn.Bypass: true, cdn.Stale: true}
+// warnStates are the states reported as warnings when they do not fail the
+// run: the cache problems, and redirect-error, where no cache state was
+// observed at all. They never change the exit code, and a run that has one
+// never says the cache was verified.
+var warnStates = map[cdn.State]bool{cdn.Miss: true, cdn.Bypass: true, cdn.Stale: true, cdn.RedirectError: true}
 
 // FailOn is the set of states (plus noindex tokens) that fail a run.
 type FailOn map[string]bool
@@ -110,8 +113,8 @@ type Entry struct {
 	InitialState cdn.State   `json:"initial_state,omitempty"`
 	State        cdn.State   `json:"state"`
 	Failed       bool        `json:"failed"`
-	// Warned is true for a cache problem (miss, bypass, stale) that did not
-	// fail the run because its state is not in --fail-on.
+	// Warned is true for a cache problem (miss, bypass, stale) or a redirect
+	// error that did not fail the run because its state is not in --fail-on.
 	Warned       bool            `json:"warned,omitempty"`
 	Attempts     int             `json:"attempts"`
 	HTTPStatus   int             `json:"http_status,omitempty"`
@@ -157,7 +160,7 @@ type Summary struct {
 	HitRatio float64           `json:"hit_ratio"`
 	Failed   int               `json:"failed"`
 	// Warned counts the results with a cache problem (miss, bypass, stale)
-	// that is not in --fail-on. It is left out when zero.
+	// or a redirect error that is not in --fail-on. It is left out when zero.
 	Warned  int    `json:"warned,omitempty"`
 	Passed  bool   `json:"passed"`
 	Verdict string `json:"verdict"`

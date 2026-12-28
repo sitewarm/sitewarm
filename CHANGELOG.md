@@ -7,6 +7,17 @@ the public API.
 
 ## [Unreleased]
 
+### Fixed
+
+- A `redirect-error` (a loop, more than 5 hops or a hop to another host) that
+  is not in `--fail-on` is now reported as a warning, like `miss`, `bypass`
+  and `stale`: the row is marked `!`, the `note:` line counts it, the result
+  has `warned` and the verdict reads `passed with warnings: ... cache not
+  verified for them`. Since 1.1.1 took `redirect-error` out of the default
+  `--fail-on`, such a run passed with the verdict `cache verified`, although
+  no cache state was observed. The exit code does not change, and a
+  `--fail-on` that includes `redirect-error` behaves as before.
+
 ## [1.1.1] - 2026-12-27
 
 > **Note: use v1.1.1, not v1.1.0.** The tag `v1.1.0` was created on the wrong
